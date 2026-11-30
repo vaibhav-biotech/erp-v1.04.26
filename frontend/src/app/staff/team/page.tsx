@@ -7,6 +7,7 @@ import StaffManageMemberModal from '@/components/staff/StaffManageMemberModal';
 import StaffAssignStoresModal from '@/components/staff/StaffAssignStoresModal';
 import StaffMarkAttendanceModal from '@/components/staff/StaffMarkAttendanceModal';
 import StaffPerformanceBoard from '@/components/staff/StaffPerformanceBoard';
+import StaffChannelsModal from '@/components/staff/StaffChannelsModal';
 import { StaffPanel, StaffSectionTitle } from '@/components/staff/StaffShell';
 import { getStaffSession, getStaffUsers, getTasks, fetchFreshTasksFromServer } from '@/lib/staffAuth';
 import { JOB_ROLE_LABELS, type StaffUser, type StaffTask } from '@/lib/staffMockData';
@@ -21,6 +22,7 @@ export default function StaffTeamPage() {
   );
   const [tasks, setTasks] = useState<StaffTask[]>(() => getTasks());
   const [showCreate, setShowCreate] = useState(false);
+  const [showChannelsModal, setShowChannelsModal] = useState(false);
   const [markFor, setMarkFor] = useState<StaffUser | null>(null);
   const [manageFor, setManageFor] = useState<StaffUser | null>(null);
   const [storesFor, setStoresFor] = useState<StaffUser | null>(null);
@@ -66,13 +68,22 @@ export default function StaffTeamPage() {
         </div>
 
         {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className="text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 px-4 py-2 rounded-2xl shadow-sm transition"
-          >
-            + Create staff
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowChannelsModal(true)}
+              className="text-sm font-medium text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 px-3.5 py-2 rounded-2xl shadow-sm transition"
+            >
+              ⚙️ Channels & WhatsApp
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              className="text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 px-4 py-2 rounded-2xl shadow-sm transition"
+            >
+              + Create staff
+            </button>
+          </div>
         )}
       </div>
 
@@ -180,6 +191,13 @@ export default function StaffTeamPage() {
         <StaffCreateMemberModal
           onClose={() => setShowCreate(false)}
           onCreated={reload}
+        />
+      )}
+
+      {showChannelsModal && (
+        <StaffChannelsModal
+          onClose={() => setShowChannelsModal(false)}
+          onChannelsUpdated={reload}
         />
       )}
 

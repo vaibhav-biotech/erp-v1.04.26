@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
-import { createStaffMember } from '@/lib/staffAuth';
+import { useEffect, useMemo, useState } from 'react';
+import { createStaffMember, getStaffToken } from '@/lib/staffAuth';
+import { apiFetchStaffChannels } from '@/lib/staffApi';
 import {
   STAFF_JOB_ROLE_OPTIONS,
   PRESET_SOCIAL_ACCOUNTS,
   PRESET_WHATSAPP_LINES,
   type StaffJobRole,
+  type StaffCompanyChannel,
 } from '@/lib/staffMockData';
 
 export default function StaffCreateMemberForm({
@@ -24,9 +26,39 @@ export default function StaffCreateMemberForm({
   const [roles, setRoles] = useState<StaffJobRole[]>([]);
   const [socialAccounts, setSocialAccounts] = useState<string[]>([]);
   const [whatsappLines, setWhatsappLines] = useState<string[]>([]);
+  const [availableChannels, setAvailableChannels] = useState<StaffCompanyChannel[]>([]);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const token = getStaffToken();
+    if (token) {
+      apiFetchStaffChannels(token).then((res) => {
+        if (res.ok && res.channels && res.channels.length > 0) {
+          setAvailableChannels(res.channels);
+        }
+      });
+    }
+  }, []);
+
+  const socialList = useMemo(() => {
+    if (availableChannels.length > 0) {
+      return availableChannels
+        .filter((c) => c.type === 'social_media')
+        .map((c) => `${c.name}${c.label ? ` (${c.label})` : ''}`);
+    }
+    return PRESET_SOCIAL_ACCOUNTS;
+  }, [availableChannels]);
+
+  const whatsappList = useMemo(() => {
+    if (availableChannels.length > 0) {
+      return availableChannels
+        .filter((c) => c.type === 'whatsapp')
+        .map((c) => `${c.name}${c.label ? ` (${c.label})` : ''}`);
+    }
+    return PRESET_WHATSAPP_LINES;
+  }, [availableChannels]);
 
   const toggleRole = (role: StaffJobRole) => {
     setRoles((prev) =>
@@ -176,7 +208,7 @@ export default function StaffCreateMemberForm({
           Assign brand social handles to this staff member
         </p>
         <div className="flex flex-wrap gap-1.5">
-          {PRESET_SOCIAL_ACCOUNTS.map((acc) => {
+          {socialList.map((acc) => {
             const selected = socialAccounts.includes(acc);
             return (
               <button
@@ -206,7 +238,7 @@ export default function StaffCreateMemberForm({
           Assign WhatsApp Business numbers for chat and lead management
         </p>
         <div className="flex flex-wrap gap-1.5">
-          {PRESET_WHATSAPP_LINES.map((line) => {
+          {whatsappList.map((line) => {
             const selected = whatsappLines.includes(line);
             return (
               <button

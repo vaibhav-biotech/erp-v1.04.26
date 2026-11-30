@@ -412,3 +412,59 @@ export async function apiCreateStaffCallLog(
   }
   return { ok: true, log: parsed.data };
 }
+
+export async function apiFetchStaffChannels(
+  token: string
+): Promise<{ ok: true; channels: any[] } | { ok: false; error: string }> {
+  const res = await fetch(buildApiUrl('/api/staff/channels'), {
+    headers: { ...getApiHeaders(), Authorization: `Bearer ${token}` },
+  });
+
+  const parsed = await parseJson<any[]>(res);
+  if (!parsed.ok || !parsed.data) {
+    return { ok: false, error: parsed.error || 'Failed to load channels' };
+  }
+  return { ok: true, channels: parsed.data };
+}
+
+export async function apiCreateStaffChannel(
+  token: string,
+  data: {
+    type: 'social_media' | 'whatsapp';
+    platform: string;
+    name: string;
+    label?: string;
+  }
+): Promise<{ ok: true; channel: any } | { ok: false; error: string }> {
+  const res = await fetch(buildApiUrl('/api/staff/channels'), {
+    method: 'POST',
+    headers: {
+      ...getApiHeaders(),
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+
+  const parsed = await parseJson<any>(res);
+  if (!parsed.ok || !parsed.data) {
+    return { ok: false, error: parsed.error || 'Failed to create channel' };
+  }
+  return { ok: true, channel: parsed.data };
+}
+
+export async function apiDeleteStaffChannel(
+  token: string,
+  id: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await fetch(buildApiUrl(`/api/staff/channels/${encodeURIComponent(id)}`), {
+    method: 'DELETE',
+    headers: { ...getApiHeaders(), Authorization: `Bearer ${token}` },
+  });
+
+  const parsed = await parseJson<any>(res);
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error || 'Failed to delete channel' };
+  }
+  return { ok: true };
+}

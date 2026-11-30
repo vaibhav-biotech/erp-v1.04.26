@@ -6,6 +6,7 @@ const StaffAttendanceRecord = require('../models/StaffAttendanceRecord');
 const StaffTaskRecord = require('../models/StaffTaskRecord');
 const StaffContactRecord = require('../models/StaffContactRecord');
 const StaffCallLogRecord = require('../models/StaffCallLogRecord');
+const StaffChannelRecord = require('../models/StaffChannelRecord');
 const { ensureStaffDemoUsersOnce } = require('../services/staffSeed');
 const { ensureStaffDataOnce } = require('../services/staffDataSeed');
 const emailService = require('../services/email.service');
@@ -875,6 +876,87 @@ router.post('/call-logs', verifyStaffToken, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Call log already exists' });
     }
     return res.status(500).json({ success: false, error: 'Failed to create call log' });
+  }
+});
+
+const DEFAULT_CHANNELS = [
+  { id: 'chan-ig-1', type: 'social_media', platform: 'instagram', name: '@plantsingarden', label: 'Primary Brand Instagram' },
+  { id: 'chan-fb-1', type: 'social_media', platform: 'facebook', name: 'Plants In Garden', label: 'Official Facebook Page' },
+  { id: 'chan-yt-1', type: 'social_media', platform: 'youtube', name: 'Plants In Garden Official', label: 'YouTube Channel' },
+  { id: 'chan-pin-1', type: 'social_media', platform: 'pinterest', name: 'Plants In Garden', label: 'Pinterest Page' },
+  { id: 'chan-wa-1', type: 'whatsapp', platform: 'whatsapp', name: '+91 98765 43210', label: 'Main Sales WhatsApp Line' },
+  { id: 'chan-wa-2', type: 'whatsapp', platform: 'whatsapp', name: '+91 88765 43210', label: 'Customer Support WhatsApp Line' },
+  { id: 'chan-wa-3', type: 'whatsapp', platform: 'whatsapp', name: '+91 78765 43210', label: 'VIP Orders WhatsApp Line' },
+  { id: 'chan-wa-4', type: 'whatsapp', platform: 'whatsapp', name: '+91 68765 43210', label: 'B2B Bulk Inquiries Line' },
+];
+
+async function ensureDefaultChannels(storeName) {
+  const count = await StaffChannelRecord.countDocuments({ storeName });
+  if (count === 0) {
+    for (const ch of DEFAULT_CHANNELS) {
+      await StaffChannelRecord.create({ ...ch, storeName, active: true });
+    }
+  }
+}
+
+// GET /api/staff/channels
+router.get('/channels', verifyStaffToken, async (req, res) => {
+  try {
+    const storeName = req.staffStoreName || 'plantsingarden';
+    await ensureDefaultChannels(storeName);
+    const channels = await StaffChannelRecord.find({ storeName, active: true }).sort({ type: 1, createdAt: 1 });
+    return res.status(200).json({
+      success: true,
+      data: channels.map((c) => c.toClientJSON()),
+    });
+  } catch (error) {
+    console.error('[staff/channels GET]', error);
+    return res.status(500).json({ success: false, error: 'Failed to load channels' });
+  }
+});
+
+// POST /api/staff/channels
+router.post('/channels', verifyStaffToken, requireStaffAdmin, async (req, res) => {
+  try {
+    const storeName = req.staffStoreName || 'plantsingarden';
+    const type = req.body.type === 'whatsapp' ? 'whatsapp' : 'social_media';
+    const platform = String(req.body.platform || 'other').trim().toLowerCase();
+    const name = String(req.body.name || '').trim();
+    const label = String(req.body.label || '').trim();
+
+    if (!name) {
+      return res.status(400).json({ success: false, error: 'Channel name or number is required' });
+    }
+
+    const channel = await StaffChannelRecord.create({
+      id: `chan-${Date.now()}`,
+      type,
+      platform,
+      name,
+      label,
+      active: true,
+      storeName,
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: channel.toClientJSON(),
+    });
+  } catch (error) {
+    console.error('[staff/channels POST]', error);
+    return res.status(500).json({ success: false, error: 'Failed to create channel' });
+  }
+});
+
+// DELETE /api/staff/channels/:id
+router.delete('/channels/:id', verifyStaffToken, requireStaffAdmin, async (req, res) => {
+  try {
+    const storeName = req.staffStoreName || 'plantsingarden';
+    await StaffChannelRecord.deleteOne({ id: req.params.id, storeName });
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error('[staff/channels DELETE]', error);
+    return res.status(500).json({ success: false, error: 'Failed to delete channel' });
   }
 });
 

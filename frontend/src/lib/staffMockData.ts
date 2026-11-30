@@ -44,6 +44,15 @@ export interface StaffUser {
   assignedWhatsAppLines?: string[];
 }
 
+export interface StaffCompanyChannel {
+  id: string;
+  type: 'social_media' | 'whatsapp';
+  platform: 'instagram' | 'facebook' | 'youtube' | 'whatsapp' | 'pinterest' | 'other';
+  name: string;
+  label?: string;
+  active: boolean;
+}
+
 export const PRESET_SOCIAL_ACCOUNTS = [
   '@plantsingarden (Instagram)',
   'Plants In Garden (Facebook Page)',

@@ -1,13 +1,15 @@
 'use client';
 
-import { useState } from 'react';
-import { adminResetStaffPassword, adminUpdateStaffMember } from '@/lib/staffAuth';
+import { useEffect, useMemo, useState } from 'react';
+import { adminResetStaffPassword, adminUpdateStaffMember, getStaffToken } from '@/lib/staffAuth';
+import { apiFetchStaffChannels } from '@/lib/staffApi';
 import {
   STAFF_JOB_ROLE_OPTIONS,
   PRESET_SOCIAL_ACCOUNTS,
   PRESET_WHATSAPP_LINES,
   type StaffJobRole,
   type StaffUser,
+  type StaffCompanyChannel,
 } from '@/lib/staffMockData';
 
 interface StaffManageMemberModalProps {
@@ -33,10 +35,45 @@ export default function StaffManageMemberModal({
   const [whatsappLines, setWhatsappLines] = useState<string[]>(
     member.assignedWhatsAppLines || []
   );
+  const [availableChannels, setAvailableChannels] = useState<StaffCompanyChannel[]>([]);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const token = getStaffToken();
+    if (token) {
+      apiFetchStaffChannels(token).then((res) => {
+        if (res.ok && res.channels && res.channels.length > 0) {
+          setAvailableChannels(res.channels);
+        }
+      });
+    }
+  }, []);
+
+  const socialList = useMemo(() => {
+    if (availableChannels.length > 0) {
+      const dynamic = availableChannels
+        .filter((c) => c.type === 'social_media')
+        .map((c) => `${c.name}${c.label ? ` (${c.label})` : ''}`);
+      // Also preserve any previously assigned channels that might not be in the dynamic list
+      const combined = new Set([...dynamic, ...(member.assignedSocialAccounts || [])]);
+      return Array.from(combined);
+    }
+    return PRESET_SOCIAL_ACCOUNTS;
+  }, [availableChannels, member.assignedSocialAccounts]);
+
+  const whatsappList = useMemo(() => {
+    if (availableChannels.length > 0) {
+      const dynamic = availableChannels
+        .filter((c) => c.type === 'whatsapp')
+        .map((c) => `${c.name}${c.label ? ` (${c.label})` : ''}`);
+      const combined = new Set([...dynamic, ...(member.assignedWhatsAppLines || [])]);
+      return Array.from(combined);
+    }
+    return PRESET_WHATSAPP_LINES;
+  }, [availableChannels, member.assignedWhatsAppLines]);
 
   const toggleRole = (role: StaffJobRole) => {
     setRoles((prev) =>
@@ -187,7 +224,7 @@ export default function StaffManageMemberModal({
               Brand channels managed by this staff member
             </p>
             <div className="flex flex-wrap gap-1.5">
-              {PRESET_SOCIAL_ACCOUNTS.map((acc) => {
+              {socialList.map((acc) => {
                 const selected = socialAccounts.includes(acc);
                 return (
                   <button
@@ -217,7 +254,7 @@ export default function StaffManageMemberModal({
               WhatsApp Business lines routed to this staff member
             </p>
             <div className="flex flex-wrap gap-1.5">
-              {PRESET_WHATSAPP_LINES.map((line) => {
+              {whatsappList.map((line) => {
                 const selected = whatsappLines.includes(line);
                 return (
                   <button
