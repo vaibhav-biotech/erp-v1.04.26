@@ -199,63 +199,111 @@ export default function StaffCreateMemberForm({
         </div>
       </div>
 
-      {/* Social Media Account Assignment */}
-      <div className="p-3 bg-pink-50/50 rounded-2xl border border-pink-100">
-        <label className="block text-xs font-semibold text-gray-800 mb-1">
+      {/* Social Media Account Assignment Dropdown */}
+      <div className="p-3 bg-pink-50/50 rounded-2xl border border-pink-100 space-y-2">
+        <label className="block text-xs font-semibold text-gray-800">
           📸 Assign Social Media Accounts
         </label>
-        <p className="text-[11px] text-gray-500 mb-2">
-          Assign brand social handles to this staff member
+        <p className="text-[11px] text-gray-500">
+          Select brand accounts managed by this staff member
         </p>
-        <div className="flex flex-wrap gap-1.5">
-          {socialList.map((acc) => {
-            const selected = socialAccounts.includes(acc);
-            return (
-              <button
-                key={acc}
-                type="button"
-                onClick={() => toggleSocial(acc)}
-                className={`text-xs px-2.5 py-1.5 rounded-xl border font-medium transition-colors ${
-                  selected
-                    ? 'bg-pink-600 text-white border-pink-600'
-                    : 'bg-white text-gray-700 border-gray-200 hover:border-pink-300'
-                }`}
-              >
-                {selected ? '✓ ' : '+ '}
+
+        <select
+          value=""
+          onChange={(e) => {
+            const val = e.target.value;
+            if (val && !socialAccounts.includes(val)) {
+              setSocialAccounts((prev) => [...prev, val]);
+            }
+          }}
+          className="w-full text-xs border border-gray-200 rounded-xl px-3 py-2 bg-white font-medium outline-none focus:ring-2 focus:ring-pink-400 text-gray-700"
+        >
+          <option value="">+ Select Social Account to Assign…</option>
+          {socialList
+            .filter((acc) => !socialAccounts.includes(acc))
+            .map((acc) => (
+              <option key={acc} value={acc}>
                 {acc}
-              </button>
-            );
-          })}
+              </option>
+            ))}
+        </select>
+
+        {/* Selected Social Accounts Chips */}
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {socialAccounts.length === 0 ? (
+            <span className="text-[11px] text-gray-400 italic">No social accounts assigned</span>
+          ) : (
+            socialAccounts.map((acc) => (
+              <span
+                key={acc}
+                className="inline-flex items-center gap-1.5 bg-pink-100 text-pink-900 border border-pink-200 text-xs px-2.5 py-1 rounded-xl font-medium"
+              >
+                <span>{acc}</span>
+                <button
+                  type="button"
+                  onClick={() => setSocialAccounts((prev) => prev.filter((a) => a !== acc))}
+                  className="w-4 h-4 rounded-full bg-pink-200 hover:bg-pink-300 text-pink-800 flex items-center justify-center text-[10px] font-bold"
+                  title="Remove account"
+                >
+                  ✕
+                </button>
+              </span>
+            ))
+          )}
         </div>
       </div>
 
-      {/* WhatsApp Line Assignment */}
-      <div className="p-3 bg-emerald-50/50 rounded-2xl border border-emerald-100">
-        <label className="block text-xs font-semibold text-gray-800 mb-1">
+      {/* WhatsApp Line Assignment Dropdown */}
+      <div className="p-3 bg-emerald-50/50 rounded-2xl border border-emerald-100 space-y-2">
+        <label className="block text-xs font-semibold text-gray-800">
           💬 Assign Official WhatsApp Lines
         </label>
-        <p className="text-[11px] text-gray-500 mb-2">
-          Assign WhatsApp Business numbers for chat and lead management
+        <p className="text-[11px] text-gray-500">
+          Select WhatsApp Business numbers routed to this staff member
         </p>
-        <div className="flex flex-wrap gap-1.5">
-          {whatsappList.map((line) => {
-            const selected = whatsappLines.includes(line);
-            return (
-              <button
-                key={line}
-                type="button"
-                onClick={() => toggleWhatsApp(line)}
-                className={`text-xs px-2.5 py-1.5 rounded-xl border font-medium transition-colors ${
-                  selected
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white text-gray-700 border-gray-200 hover:border-emerald-300'
-                }`}
-              >
-                {selected ? '✓ ' : '+ '}
+
+        <select
+          value=""
+          onChange={(e) => {
+            const val = e.target.value;
+            if (val && !whatsappLines.includes(val)) {
+              setWhatsappLines((prev) => [...prev, val]);
+            }
+          }}
+          className="w-full text-xs border border-gray-200 rounded-xl px-3 py-2 bg-white font-medium outline-none focus:ring-2 focus:ring-emerald-400 text-gray-700"
+        >
+          <option value="">+ Select WhatsApp Line to Assign…</option>
+          {whatsappList
+            .filter((line) => !whatsappLines.includes(line))
+            .map((line) => (
+              <option key={line} value={line}>
                 {line}
-              </button>
-            );
-          })}
+              </option>
+            ))}
+        </select>
+
+        {/* Selected WhatsApp Lines Chips */}
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {whatsappLines.length === 0 ? (
+            <span className="text-[11px] text-gray-400 italic">No WhatsApp lines assigned</span>
+          ) : (
+            whatsappLines.map((line) => (
+              <span
+                key={line}
+                className="inline-flex items-center gap-1.5 bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs px-2.5 py-1 rounded-xl font-medium"
+              >
+                <span>{line}</span>
+                <button
+                  type="button"
+                  onClick={() => setWhatsappLines((prev) => prev.filter((l) => l !== line))}
+                  className="w-4 h-4 rounded-full bg-emerald-200 hover:bg-emerald-300 text-emerald-800 flex items-center justify-center text-[10px] font-bold"
+                  title="Remove line"
+                >
+                  ✕
+                </button>
+              </span>
+            ))
+          )}
         </div>
       </div>
       <button
