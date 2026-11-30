@@ -208,7 +208,11 @@ export default function StoreAdminOrderDetailsPage() {
       if (!response.ok || !payload.success) {
         throw new Error(payload.message || 'Failed to update order');
       }
-      setOrder(payload.data);
+      if (payload.data) {
+        setOrder(payload.data);
+      } else {
+        await loadOrder();
+      }
       setMessage('Order updated successfully!');
       setTimeout(() => setMessage(''), 3000);
     } catch (err: any) {

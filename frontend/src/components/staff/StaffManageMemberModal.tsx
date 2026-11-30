@@ -2,7 +2,13 @@
 
 import { useState } from 'react';
 import { adminResetStaffPassword, adminUpdateStaffMember } from '@/lib/staffAuth';
-import { STAFF_JOB_ROLE_OPTIONS, type StaffJobRole, type StaffUser } from '@/lib/staffMockData';
+import {
+  STAFF_JOB_ROLE_OPTIONS,
+  PRESET_SOCIAL_ACCOUNTS,
+  PRESET_WHATSAPP_LINES,
+  type StaffJobRole,
+  type StaffUser,
+} from '@/lib/staffMockData';
 
 interface StaffManageMemberModalProps {
   member: StaffUser;
@@ -21,6 +27,12 @@ export default function StaffManageMemberModal({
   const [phone, setPhone] = useState(member.phone ?? '');
   const [roles, setRoles] = useState<StaffJobRole[]>(member.jobRoles);
   const [active, setActive] = useState(member.active);
+  const [socialAccounts, setSocialAccounts] = useState<string[]>(
+    member.assignedSocialAccounts || []
+  );
+  const [whatsappLines, setWhatsappLines] = useState<string[]>(
+    member.assignedWhatsAppLines || []
+  );
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
@@ -29,6 +41,18 @@ export default function StaffManageMemberModal({
   const toggleRole = (role: StaffJobRole) => {
     setRoles((prev) =>
       prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]
+    );
+  };
+
+  const toggleSocial = (acc: string) => {
+    setSocialAccounts((prev) =>
+      prev.includes(acc) ? prev.filter((a) => a !== acc) : [...prev, acc]
+    );
+  };
+
+  const toggleWhatsApp = (line: string) => {
+    setWhatsappLines((prev) =>
+      prev.includes(line) ? prev.filter((l) => l !== line) : [...prev, line]
     );
   };
 
@@ -52,6 +76,8 @@ export default function StaffManageMemberModal({
       phone,
       active,
       jobRoles: roles,
+      assignedSocialAccounts: socialAccounts,
+      assignedWhatsAppLines: whatsappLines,
     });
     if (!detailsResult.ok) {
       setError(detailsResult.error);
@@ -146,6 +172,66 @@ export default function StaffManageMemberModal({
                     }`}
                   >
                     {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Social Media Account Assignment */}
+          <div className="p-3 bg-pink-50/50 rounded-2xl border border-pink-100">
+            <label className="block text-xs font-semibold text-gray-800 mb-1">
+              📸 Assigned Social Media Accounts
+            </label>
+            <p className="text-[11px] text-gray-500 mb-2">
+              Brand channels managed by this staff member
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {PRESET_SOCIAL_ACCOUNTS.map((acc) => {
+                const selected = socialAccounts.includes(acc);
+                return (
+                  <button
+                    key={acc}
+                    type="button"
+                    onClick={() => toggleSocial(acc)}
+                    className={`text-xs px-2.5 py-1.5 rounded-xl border font-medium transition-colors ${
+                      selected
+                        ? 'bg-pink-600 text-white border-pink-600'
+                        : 'bg-white text-gray-700 border-gray-200 hover:border-pink-300'
+                    }`}
+                  >
+                    {selected ? '✓ ' : '+ '}
+                    {acc}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* WhatsApp Line Assignment */}
+          <div className="p-3 bg-emerald-50/50 rounded-2xl border border-emerald-100">
+            <label className="block text-xs font-semibold text-gray-800 mb-1">
+              💬 Assigned Official WhatsApp Lines
+            </label>
+            <p className="text-[11px] text-gray-500 mb-2">
+              WhatsApp Business lines routed to this staff member
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {PRESET_WHATSAPP_LINES.map((line) => {
+                const selected = whatsappLines.includes(line);
+                return (
+                  <button
+                    key={line}
+                    type="button"
+                    onClick={() => toggleWhatsApp(line)}
+                    className={`text-xs px-2.5 py-1.5 rounded-xl border font-medium transition-colors ${
+                      selected
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-gray-700 border-gray-200 hover:border-emerald-300'
+                    }`}
+                  >
+                    {selected ? '✓ ' : '+ '}
+                    {line}
                   </button>
                 );
               })}

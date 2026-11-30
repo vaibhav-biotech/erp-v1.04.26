@@ -70,6 +70,8 @@ export async function apiCreateStaffMember(
     email?: string;
     phone?: string;
     jobRoles: StaffJobRole[];
+    assignedSocialAccounts?: string[];
+    assignedWhatsAppLines?: string[];
   }
 ): Promise<{ ok: true; user: SafeStaffUser } | { ok: false; error: string }> {
   const res = await fetch(buildApiUrl('/api/staff/users'), {
@@ -99,6 +101,8 @@ export async function apiUpdateStaffMember(
     phone?: string;
     active?: boolean;
     jobRoles?: StaffJobRole[];
+    assignedSocialAccounts?: string[];
+    assignedWhatsAppLines?: string[];
   }
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const res = await fetch(buildApiUrl(`/api/staff/users/${encodeURIComponent(id)}`), {
@@ -176,6 +180,28 @@ export async function apiUpsertStaffAttendance(
   return { ok: true, record: parsed.data };
 }
 
+export async function apiPunchAttendance(
+  token: string,
+  action: 'in' | 'out'
+): Promise<{ ok: true; record: StaffAttendance } | { ok: false; error: string }> {
+  const res = await fetch(buildApiUrl('/api/staff/attendance/punch'), {
+    method: 'POST',
+    headers: {
+      ...getApiHeaders(),
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ action }),
+  });
+
+  const parsed = await parseJson<StaffAttendance>(res);
+  if (!parsed.ok || !parsed.data) {
+    return { ok: false, error: parsed.error || 'Failed to punch attendance' };
+  }
+
+  return { ok: true, record: parsed.data };
+}
+
 export async function apiFetchStaffTasks(
   token: string
 ): Promise<{ ok: true; tasks: StaffTask[] } | { ok: false; error: string }> {
@@ -215,7 +241,7 @@ export async function apiCreateStaffTask(
 export async function apiPatchStaffTask(
   token: string,
   id: string,
-  patch: { status?: TaskStatus; assigneeId?: string }
+  patch: Partial<StaffTask>
 ): Promise<{ ok: true; task: StaffTask } | { ok: false; error: string }> {
   const res = await fetch(buildApiUrl(`/api/staff/tasks/${encodeURIComponent(id)}`), {
     method: 'PATCH',
@@ -229,6 +255,29 @@ export async function apiPatchStaffTask(
   const parsed = await parseJson<StaffTask>(res);
   if (!parsed.ok || !parsed.data) {
     return { ok: false, error: parsed.error || 'Failed to update task' };
+  }
+
+  return { ok: true, task: parsed.data };
+}
+
+export async function apiAddStaffTaskComment(
+  token: string,
+  id: string,
+  text: string
+): Promise<{ ok: true; task: StaffTask } | { ok: false; error: string }> {
+  const res = await fetch(buildApiUrl(`/api/staff/tasks/${encodeURIComponent(id)}/comments`), {
+    method: 'POST',
+    headers: {
+      ...getApiHeaders(),
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ text }),
+  });
+
+  const parsed = await parseJson<StaffTask>(res);
+  if (!parsed.ok || !parsed.data) {
+    return { ok: false, error: parsed.error || 'Failed to add comment' };
   }
 
   return { ok: true, task: parsed.data };

@@ -206,6 +206,8 @@ function adminUpdateStaffMemberLocal(
     phone?: string;
     active?: boolean;
     jobRoles?: StaffJobRole[];
+    assignedSocialAccounts?: string[];
+    assignedWhatsAppLines?: string[];
   }
 ): { ok: true } | { ok: false; error: string } {
   return { ok: false, error: 'Database connection required' };
@@ -221,6 +223,8 @@ export async function adminUpdateStaffMember(
     phone?: string;
     active?: boolean;
     jobRoles?: StaffJobRole[];
+    assignedSocialAccounts?: string[];
+    assignedWhatsAppLines?: string[];
   }
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const gate = assertStaffAdmin();
@@ -330,6 +334,8 @@ function createStaffMemberLocal(input: {
   email?: string;
   phone?: string;
   jobRoles: StaffJobRole[];
+  assignedSocialAccounts?: string[];
+  assignedWhatsAppLines?: string[];
 }): { ok: true; user: StaffUser } | { ok: false; error: string } {
   return { ok: false, error: 'Database connection required' };
 }
@@ -341,6 +347,8 @@ export async function createStaffMember(input: {
   email?: string;
   phone?: string;
   jobRoles: StaffJobRole[];
+  assignedSocialAccounts?: string[];
+  assignedWhatsAppLines?: string[];
 }): Promise<{ ok: true; user: StaffUser } | { ok: false; error: string }> {
   const token = getStaffToken();
   const password = input.password.trim();
@@ -430,17 +438,35 @@ export function logoutStaff() {
   localStorage.removeItem(STORAGE_KEYS.staffToken);
 }
 
+export async function fetchFreshTasksFromServer(): Promise<StaffTask[]> {
+  const token = getStaffToken();
+  if (!token) return getTasks();
+  try {
+    const result = await apiFetchStaffTasks(token);
+    if (result.ok && Array.isArray(result.tasks)) {
+      saveTasks(result.tasks);
+      return result.tasks;
+    }
+  } catch (err) {
+    console.error('Failed to fetch fresh tasks from server:', err);
+  }
+  return getTasks();
+}
+
 export function getTasks(): StaffTask[] {
   if (typeof window === 'undefined') return INITIAL_TASKS;
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.tasks);
-    const tasks = raw ? (JSON.parse(raw) as StaffTask[]) : INITIAL_TASKS;
+    const tasks = raw ? (JSON.parse(raw) as StaffTask[]) : [];
     return tasks.map((t) => ({
       ...t,
       createdById: t.createdById || 'admin-1',
+      priority: t.priority || 'medium',
+      checklist: Array.isArray(t.checklist) ? t.checklist : [],
+      comments: Array.isArray(t.comments) ? t.comments : []
     }));
   } catch {
-    return INITIAL_TASKS;
+    return [];
   }
 }
 
@@ -454,17 +480,26 @@ export async function createTask(input: {
   workType: StaffTask['workType'];
   scheduledDate: string;
   scheduledTime?: string;
+  dueTime?: string;
+  priority?: StaffTask['priority'];
+  assignedChannel?: string;
   createdById: string;
   description?: string;
+  checklist?: StaffTask['checklist'];
 }): Promise<StaffTask> {
   const task: StaffTask = {
     id: `t-${Date.now()}`,
     title: input.title.trim(),
     description: input.description,
+    priority: input.priority || 'medium',
     assigneeId: input.assigneeId,
     workType: input.workType,
     scheduledDate: input.scheduledDate,
     scheduledTime: input.scheduledTime,
+    dueTime: input.dueTime,
+    assignedChannel: input.assignedChannel,
+    checklist: input.checklist || [],
+    comments: [],
     status: 'pending',
     createdById: input.createdById,
   };
@@ -485,6 +520,20 @@ export async function createTask(input: {
   }
 
   return task;
+}
+
+export function updateTaskDetails(
+  id: string,
+  patch: Partial<StaffTask>
+): boolean {
+  const tasks = getTasks().map((t) => (t.id === id ? { ...t, ...patch } : t));
+  saveTasks(tasks);
+
+  const token = getStaffToken();
+  if (token) {
+    apiPatchStaffTask(token, id, patch).catch(() => {});
+  }
+  return true;
 }
 
 export function getAttendance(): StaffAttendance[] {

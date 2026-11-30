@@ -75,14 +75,11 @@ const isOriginAllowed = (origin) => {
 
 const corsOptions = {
   origin: function (origin, callback) {
-    console.log(`[CORS] Request from: ${origin || 'NO ORIGIN (curl/mobile)'}`);
-
     if (!origin) {
       return callback(null, true);
     }
 
     if (isOriginAllowed(origin)) {
-      console.log(`[CORS] ✓ Allowed: ${origin}`);
       return callback(null, true);
     }
 

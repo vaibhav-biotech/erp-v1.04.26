@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import StaffAddContactModal from '@/components/staff/StaffAddContactModal';
 import StaffBulkUploadModal from '@/components/staff/StaffBulkUploadModal';
 import StaffContactDetailModal from '@/components/staff/StaffContactDetailModal';
@@ -8,9 +8,10 @@ import StaffEditContactModal from '@/components/staff/StaffEditContactModal';
 import StaffBulkAssignModal from '@/components/staff/StaffBulkAssignModal';
 import StaffContactsAnalytics from '@/components/staff/StaffContactsAnalytics';
 import StaffContactsTable from '@/components/staff/StaffContactsTable';
+import StaffLeadPipelineBoard from '@/components/staff/StaffLeadPipelineBoard';
 import StaffLogCallModal from '@/components/staff/StaffLogCallModal';
 import { StaffPanel, StaffSectionTitle } from '@/components/staff/StaffShell';
-import { getActiveStaffMembers, getStaffSession } from '@/lib/staffAuth';
+import { getActiveStaffMembers, getStaffSession, getStaffToken } from '@/lib/staffAuth';
 import {
   CONTACT_STATUS_FILTER_OPTIONS,
   getPeriodStart,
@@ -21,7 +22,13 @@ import {
   type ContactRow,
   type ContactSortKey,
 } from '@/lib/staffContactList';
-import { getCallLogs, getContactStatsMap, getContacts } from '@/lib/staffContacts';
+import {
+  getCallLogs,
+  getContactStatsMap,
+  getContacts,
+  syncStaffContactsDataFromServer,
+  updateContact,
+} from '@/lib/staffContacts';
 import type { ContactStatus, StaffContact } from '@/lib/staffMockData';
 
 function scopeContacts(
@@ -43,6 +50,7 @@ export default function StaffContactsPage() {
   const isAdmin = session?.user.role === 'staff_admin';
 
   const [contacts, setContacts] = useState(() => getContacts());
+  const [viewMode, setViewMode] = useState<'table' | 'pipeline'>('table');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ContactStatus | 'all'>('all');
   const [sort, setSort] = useState<ContactSortKey>('last_call_desc');
@@ -62,6 +70,20 @@ export default function StaffContactsPage() {
     setContacts(getContacts());
     setSelectedIds(new Set());
   }, []);
+
+  useEffect(() => {
+    const token = getStaffToken();
+    if (token) {
+      syncStaffContactsDataFromServer(token).then((ok) => {
+        if (ok) reload();
+      });
+    }
+  }, [reload]);
+
+  const handleChangeStatus = async (contact: StaffContact, newStatus: ContactStatus) => {
+    await updateContact(contact.id, { status: newStatus });
+    reload();
+  };
 
   const statsMap = useMemo(() => getContactStatsMap(), [contacts]);
   const callLogs = useMemo(() => getCallLogs(), [contacts]);
@@ -176,6 +198,30 @@ export default function StaffContactsPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <div className="inline-flex rounded-xl bg-gray-100 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
+                  viewMode === 'table'
+                    ? 'bg-white text-gray-900 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                📋 Table View
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('pipeline')}
+                className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
+                  viewMode === 'pipeline'
+                    ? 'bg-white text-gray-900 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                📊 Pipeline Board
+              </button>
+            </div>
             {selectedIds.size > 0 && (
               <button
                 type="button"
@@ -265,21 +311,32 @@ export default function StaffContactsPage() {
           </div>
         </div>
 
-        <StaffContactsTable
-          rows={pageRows}
-          isAdmin={isAdmin}
-          sort={sort}
-          onSort={handleSort}
-          page={safePage}
-          pageSize={pageSize}
-          totalCount={totalCount}
-          onPageChange={setPage}
-          onView={setViewContact}
-          onLogCall={setLogContact}
-          selectedIds={selectedIds}
-          onToggleSelect={handleToggleSelect}
-          onEdit={setEditContact}
-        />
+        {viewMode === 'table' ? (
+          <StaffContactsTable
+            rows={pageRows}
+            isAdmin={isAdmin}
+            sort={sort}
+            onSort={handleSort}
+            page={safePage}
+            pageSize={pageSize}
+            totalCount={totalCount}
+            onPageChange={setPage}
+            onView={setViewContact}
+            onLogCall={setLogContact}
+            selectedIds={selectedIds}
+            onToggleSelect={handleToggleSelect}
+            onEdit={setEditContact}
+          />
+        ) : (
+          <StaffLeadPipelineBoard
+            contacts={filtered}
+            isAdmin={isAdmin}
+            onView={setViewContact}
+            onLogCall={setLogContact}
+            onEdit={setEditContact}
+            onChangeStatus={handleChangeStatus}
+          />
+        )}
       </StaffPanel>
 
       {viewContact && (

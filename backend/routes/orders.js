@@ -766,15 +766,17 @@ router.patch('/:orderId', async (req, res) => {
       });
     }
 
+    const updatedOrder = await db.collection('orders').findOne({ _id: orderObjectId });
+
     // Send email if order status changed
-    if (normalizedOrderStatus && normalizedOrderStatus !== existingOrder.orderStatus) {
-      const updatedOrder = await db.collection('orders').findOne({ _id: orderObjectId });
+    if (normalizedOrderStatus && normalizedOrderStatus !== existingOrder.orderStatus && updatedOrder) {
       emailService.sendOrderStatusUpdate(updatedOrder).catch(err => console.error("Order status email failed:", err));
     }
 
     res.json({
       success: true,
       message: 'Order updated',
+      data: updatedOrder,
     });
   } catch (error) {
     console.error('❌ Error updating order:', error);

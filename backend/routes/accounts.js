@@ -5,6 +5,7 @@ const Order = require('../models/Order');
 const Invoice = require('../models/Invoice');
 const Store = require('../models/Store');
 const InvoiceCounter = require('../models/InvoiceCounter');
+const emailService = require('../services/email.service');
 
 async function generateInvoiceNumber(storeName) {
   let storeCode = '01';
@@ -428,6 +429,11 @@ router.patch('/orders/:orderId', async (req, res) => {
     await db.collection('orders').updateOne({ _id: existingOrder._id }, updateQuery);
 
     const updatedOrder = await db.collection('orders').findOne({ _id: existingOrder._id });
+
+    if (orderStatus && orderStatus !== existingOrder.orderStatus && updatedOrder) {
+      emailService.sendOrderStatusUpdate(updatedOrder).catch(err => console.error("Order status email failed:", err));
+    }
+
     res.json({ success: true, message: 'Order updated and synced.', data: updatedOrder });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -506,6 +512,11 @@ router.post('/orders/:orderId/invoice', async (req, res) => {
         },
       }
     );
+
+    const updatedOrder = await db.collection('orders').findOne({ _id: order._id });
+    if (updatedOrder) {
+      emailService.sendInvoiceEmail(updatedOrder).catch(err => console.error("Invoice email failed:", err));
+    }
 
     return res.status(200).json({
       success: true,

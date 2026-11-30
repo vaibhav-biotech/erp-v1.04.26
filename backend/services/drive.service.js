@@ -39,15 +39,17 @@ const downloadFromGoogleDrive = async (fileIdOrUrl) => {
   try {
     const fileId = extractDriveFileId(fileIdOrUrl);
 
-    if (!fileId) {
+    let downloadUrl;
+    if (fileId) {
+      downloadUrl = `https://drive.google.com/uc?export=download&id=${fileId}`;
+    } else if (typeof fileIdOrUrl === 'string' && (fileIdOrUrl.startsWith('http://') || fileIdOrUrl.startsWith('https://'))) {
+      downloadUrl = fileIdOrUrl;
+    } else {
       return {
         success: false,
-        error: 'Invalid Google Drive URL or File ID format'
+        error: 'Invalid Google Drive URL, image URL, or File ID format'
       };
     }
-
-    // Google Drive direct download URL
-    const downloadUrl = `https://drive.google.com/uc?export=download&id=${fileId}`;
 
     const response = await axios.get(downloadUrl, {
       responseType: 'arraybuffer',

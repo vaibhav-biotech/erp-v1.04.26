@@ -1,6 +1,7 @@
 export type StaffRole = 'staff' | 'staff_admin';
 export type TaskStatus = 'pending' | 'in_progress' | 'done';
-export type WorkType = 'social_media' | 'whatsapp' | 'sales' | 'operations';
+export type TaskPriority = 'urgent' | 'high' | 'medium' | 'low';
+export type WorkType = 'social_media' | 'whatsapp' | 'sales' | 'operations' | 'calling' | 'packaging' | 'other';
 export type StaffJobRole =
   | 'social_media_manager'
   | 'whatsapp_manager'
@@ -9,6 +10,20 @@ export type StaffJobRole =
   | 'packaging'
   | 'customer_support';
 export type AttendanceStatus = 'present' | 'absent' | 'holiday' | 'leave' | 'half_day';
+
+export interface TaskChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface TaskComment {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  createdAt: string;
+}
 
 export interface StaffUser {
   id: string;
@@ -23,24 +38,51 @@ export interface StaffUser {
   phone?: string;
   /** false = left company, cannot log in */
   active: boolean;
+  /** Brand accounts assigned to this member */
+  assignedSocialAccounts?: string[];
+  /** Official WhatsApp numbers/lines assigned to this member */
+  assignedWhatsAppLines?: string[];
 }
+
+export const PRESET_SOCIAL_ACCOUNTS = [
+  '@plantsingarden (Instagram)',
+  'Plants In Garden (Facebook Page)',
+  'Plants In Garden Official (YouTube)',
+  'Plants In Garden (Pinterest)',
+];
+
+export const PRESET_WHATSAPP_LINES = [
+  '+91 98765 43210 (Main Sales Line)',
+  '+91 88765 43210 (Customer Support Line)',
+  '+91 78765 43210 (VIP Orders Line)',
+  '+91 68765 43210 (B2B Bulk Inquiries)',
+];
 
 export interface StaffTask {
   id: string;
   title: string;
   description?: string;
+  priority?: TaskPriority;
   assigneeId: string;
   workType: WorkType;
   scheduledDate: string;
   scheduledTime?: string;
+  dueTime?: string;
   status: TaskStatus;
   createdById: string;
+  assignedChannel?: string;
+  checklist?: TaskChecklistItem[];
+  comments?: TaskComment[];
+  completedAt?: string;
 }
 
 export interface StaffAttendance {
   staffId: string;
   date: string;
   status: AttendanceStatus;
+  punchIn?: string;
+  punchOut?: string;
+  totalHours?: number;
 }
 
 export type ContactStatus =
@@ -111,6 +153,9 @@ export const WORK_TYPE_LABELS: Record<WorkType, string> = {
   whatsapp: 'WhatsApp',
   sales: 'Sales',
   operations: 'Operations',
+  calling: 'Calls & CRM',
+  packaging: 'Packaging & Dispatch',
+  other: 'General Tasks',
 };
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {

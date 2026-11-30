@@ -5,9 +5,10 @@ import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { buildApiUrl, getApiHeaders } from '@/lib/storeConfig';
-import { FiPlus, FiRefreshCw, FiTrendingUp, FiBox, FiUsers, FiShoppingCart, FiBarChart2 } from 'react-icons/fi';
+import { FiPlus, FiRefreshCw, FiTrendingUp, FiBox, FiUsers, FiShoppingCart, FiBarChart2, FiImage } from 'react-icons/fi';
 
 import ProductsTable from '@/components/ProductsTable';
+import BulkImageUpdateModal from '@/components/BulkImageUpdateModal';
 import CategoriesPage from '@/components/pages/CategoriesPage';
 import StoreAdminOrdersListPage from '@/components/pages/StoreAdminOrdersListPage';
 import CustomersPage from '@/components/pages/CustomersPage';
@@ -48,6 +49,7 @@ export default function InventoryAdminPage() {
   const { admin, adminToken, adminAuthenticated, logoutAdmin } = useAuth();
   
   const [showBulkUploadModal, setShowBulkUploadModal] = useState(false);
+  const [showBulkImageUpdateModal, setShowBulkImageUpdateModal] = useState(false);
   const [storeInfo, setStoreInfo] = useState<StoreInfo | null>(null);
   const [stats, setStats] = useState<DashboardStats>({
     totalProducts: 0,
@@ -182,6 +184,13 @@ export default function InventoryAdminPage() {
                     <FiPlus size={18} />
                     Bulk Upload
                   </button>
+                  <button
+                    onClick={() => setShowBulkImageUpdateModal(true)}
+                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition font-medium"
+                  >
+                    <FiImage size={18} />
+                    Bulk Image Update
+                  </button>
                 </div>
               </div>
             </div>
@@ -201,6 +210,11 @@ export default function InventoryAdminPage() {
               isOpen={showBulkUploadModal}
               onClose={() => setShowBulkUploadModal(false)}
               onUploadComplete={handleUploadComplete}
+            />
+            <BulkImageUpdateModal
+              isOpen={showBulkImageUpdateModal}
+              onClose={() => setShowBulkImageUpdateModal(false)}
+              onUploadComplete={handleRefresh}
             />
           </>
         );

@@ -10,89 +10,65 @@ import {
   getStaffMemberById,
   getStaffSession,
   getTasks,
+  getActiveStaffMembers,
   reassignTask,
   updateTaskStatus,
+  createTask,
+  fetchFreshTasksFromServer,
 } from '@/lib/staffAuth';
-import {
-  attendanceDayClass,
-  attendanceMark,
-} from '@/lib/staffAttendance';
 import {
   WORK_TYPE_LABELS,
   type AttendanceStatus,
   type StaffTask,
   type TaskStatus,
+  type WorkType,
+  type TaskPriority,
 } from '@/lib/staffMockData';
+import { 
+  FiPlus, 
+  FiClock, 
+  FiCheckCircle, 
+  FiAlertCircle, 
+  FiCalendar, 
+  FiFilter, 
+  FiUser, 
+  FiX 
+} from 'react-icons/fi';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 const statusBadge: Record<TaskStatus, string> = {
   pending: 'bg-gray-100 text-gray-700',
-  in_progress: 'bg-yellow-100 text-yellow-700',
-  done: 'bg-green-100 text-green-700',
+  in_progress: 'bg-yellow-100 text-yellow-800',
+  done: 'bg-green-100 text-green-800',
 };
+
+const priorityBadge: Record<TaskPriority, string> = {
+  urgent: 'bg-red-100 text-red-700 border border-red-200',
+  high: 'bg-orange-100 text-orange-700 border border-orange-200',
+  medium: 'bg-blue-50 text-blue-700 border border-blue-200',
+  low: 'bg-gray-100 text-gray-600 border border-gray-200',
+};
+
+type CalendarTab = 'all' | 'my' | 'social_media' | 'whatsapp' | 'sales' | 'operations' | 'overdue';
 
 function taskDayClass(dayTasks: StaffTask[]) {
   if (dayTasks.length === 0) return 'bg-gray-50 text-gray-500 border-gray-100';
   if (dayTasks.every((t) => t.status === 'done')) {
-    return 'bg-green-500 text-white border-green-500';
+    return 'bg-emerald-500 text-white border-emerald-500 font-semibold';
   }
   if (dayTasks.some((t) => t.status === 'in_progress')) {
-    return 'bg-yellow-400 text-yellow-950 border-yellow-400';
+    return 'bg-amber-400 text-amber-950 border-amber-400 font-semibold';
   }
-  return 'bg-red-500 text-white border-red-500';
+  return 'bg-red-500 text-white border-red-500 font-semibold';
 }
 
 function Legend({ color, label }: { color: string; label: string }) {
   return (
-    <div className="flex items-center gap-1">
-      <div className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full ${color}`} />
-      <span className="text-gray-500 text-[10px] sm:text-xs">{label}</span>
+    <div className="flex items-center gap-1.5">
+      <div className={`w-2.5 h-2.5 rounded-full ${color}`} />
+      <span className="text-gray-500 text-xs font-medium">{label}</span>
     </div>
-  );
-}
-
-function MobileTaskCards({
-  tasks,
-  isAdmin,
-  onStatusChange,
-}: {
-  tasks: StaffTask[];
-  isAdmin: boolean;
-  onStatusChange: (id: string, status: TaskStatus) => void;
-}) {
-  if (tasks.length === 0) {
-    return <p className="text-center text-gray-500 py-6 text-sm">No tasks this day.</p>;
-  }
-
-  return (
-    <ul className="space-y-2">
-      {tasks.map((task) => {
-        const assignee = getStaffMemberById(task.assigneeId);
-        return (
-          <li
-            key={task.id}
-            className="rounded-2xl border border-gray-100 bg-gray-50/80 p-3 space-y-2"
-          >
-            <p className="font-medium text-gray-900 text-sm leading-snug">{task.title}</p>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
-              <span>{WORK_TYPE_LABELS[task.workType]}</span>
-              {task.scheduledTime && <span>· {task.scheduledTime}</span>}
-              {isAdmin && assignee && <span>· {assignee.name}</span>}
-            </div>
-            <select
-              value={task.status}
-              onChange={(e) => onStatusChange(task.id, e.target.value as TaskStatus)}
-              className={`w-full text-xs border border-gray-200 rounded-xl px-3 py-2 bg-white outline-none focus:ring-2 focus:ring-gray-400 ${statusBadge[task.status]}`}
-            >
-              <option value="pending">Pending</option>
-              <option value="in_progress">In Progress</option>
-              <option value="done">Done</option>
-            </select>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -100,32 +76,80 @@ export default function StaffCalendarPage() {
   const session = getStaffSession();
   const userId = session?.user.id ?? '';
   const isAdmin = session?.user.role === 'staff_admin';
+  const staffList = getActiveStaffMembers();
 
   const [yearMonth, setYearMonth] = useState(() => formatYearMonth(new Date()));
-  const [tasks, setTasks] = useState(() => getTasks());
+  const [tasks, setTasks] = useState<StaffTask[]>(() => getTasks());
   const [attendance, setAttendance] = useState(() => getAttendance());
   const [selectedDay, setSelectedDay] = useState<number | null>(() =>
     todayInMonth(formatYearMonth(new Date()))
   );
 
+  // Tab filtering & Staff filtering
+  const [activeTab, setActiveTab] = useState<CalendarTab>('all');
+  const [selectedStaffFilter, setSelectedStaffFilter] = useState<string>('all');
+
+  // Quick Add Task Modal
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickWorkType, setQuickWorkType] = useState<WorkType>('whatsapp');
+  const [quickPriority, setQuickPriority] = useState<TaskPriority>('medium');
+  const [quickAssigneeId, setQuickAssigneeId] = useState(userId || staffList[0]?.id || '');
+  const [quickDueTime, setQuickDueTime] = useState('');
+  const [quickDescription, setQuickDescription] = useState('');
+  const [isSavingTask, setIsSavingTask] = useState(false);
+
+  // Real-time server sync on mount & polling
   useEffect(() => {
-    const refresh = () => {
-      setTasks(getTasks());
+    let mounted = true;
+    const syncFreshData = async () => {
+      const fresh = await fetchFreshTasksFromServer();
+      if (mounted && fresh) {
+        setTasks(fresh);
+      }
       setAttendance(getAttendance());
     };
-    refresh();
-    const id = window.setInterval(refresh, 2000);
-    return () => window.clearInterval(id);
+    syncFreshData();
+
+    const intervalId = window.setInterval(syncFreshData, 4000);
+    return () => {
+      mounted = false;
+      window.clearInterval(intervalId);
+    };
   }, []);
 
-  const assignedTasks = useMemo(() => {
-    if (isAdmin) return tasks;
-    return tasks.filter((t) => t.assigneeId === userId);
-  }, [tasks, isAdmin, userId]);
+  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+
+  // Filter tasks based on Active Tab and Staff filter
+  const filteredTasks = useMemo(() => {
+    let result = tasks;
+
+    // Staff filter
+    if (selectedStaffFilter !== 'all') {
+      result = result.filter((t) => t.assigneeId === selectedStaffFilter);
+    }
+
+    // Tab filter
+    if (activeTab === 'my') {
+      result = result.filter((t) => t.assigneeId === userId);
+    } else if (activeTab === 'social_media') {
+      result = result.filter((t) => t.workType === 'social_media');
+    } else if (activeTab === 'whatsapp') {
+      result = result.filter((t) => t.workType === 'whatsapp');
+    } else if (activeTab === 'sales') {
+      result = result.filter((t) => t.workType === 'sales' || t.workType === 'calling');
+    } else if (activeTab === 'operations') {
+      result = result.filter((t) => t.workType === 'operations' || t.workType === 'packaging');
+    } else if (activeTab === 'overdue') {
+      result = result.filter((t) => t.status !== 'done' && t.scheduledDate < todayStr);
+    }
+
+    return result;
+  }, [tasks, activeTab, selectedStaffFilter, userId, todayStr]);
 
   const tasksByDay = useMemo(() => {
     const map: Record<number, StaffTask[]> = {};
-    assignedTasks
+    filteredTasks
       .filter((t) => t.scheduledDate.startsWith(yearMonth))
       .forEach((t) => {
         const day = parseInt(t.scheduledDate.slice(8), 10);
@@ -135,21 +159,7 @@ export default function StaffCalendarPage() {
         }
       });
     return map;
-  }, [assignedTasks, yearMonth]);
-
-  const attendanceByDay = useMemo(() => {
-    const map: Record<number, AttendanceStatus> = {};
-    const staffId = isAdmin ? null : userId;
-    if (!staffId) return map;
-
-    attendance
-      .filter((r) => r.staffId === staffId && r.date.startsWith(yearMonth))
-      .forEach((r) => {
-        const day = parseInt(r.date.slice(8), 10);
-        if (!Number.isNaN(day)) map[day] = r.status;
-      });
-    return map;
-  }, [attendance, userId, yearMonth, isAdmin]);
+  }, [filteredTasks, yearMonth]);
 
   const cells = useMemo(() => getCalendarCells(yearMonth), [yearMonth]);
 
@@ -158,27 +168,62 @@ export default function StaffCalendarPage() {
     setSelectedDay(today ?? 1);
   }, [yearMonth]);
 
-  const selectedDate =
-    selectedDay != null ? dateFromDay(yearMonth, selectedDay) : null;
+  const selectedDate = selectedDay != null ? dateFromDay(yearMonth, selectedDay) : null;
 
   const selectedTasks = useMemo(() => {
     if (!selectedDate) return [];
-    return assignedTasks
+    return filteredTasks
       .filter((t) => t.scheduledDate === selectedDate)
-      .sort((a, b) => (a.scheduledTime ?? '').localeCompare(b.scheduledTime ?? ''));
-  }, [assignedTasks, selectedDate]);
+      .sort((a, b) => (a.scheduledTime || a.dueTime || '').localeCompare(b.scheduledTime || b.dueTime || ''));
+  }, [filteredTasks, selectedDate]);
 
   const monthTotal = useMemo(
-    () => assignedTasks.filter((t) => t.scheduledDate.startsWith(yearMonth)).length,
-    [assignedTasks, yearMonth]
+    () => filteredTasks.filter((t) => t.scheduledDate.startsWith(yearMonth)).length,
+    [filteredTasks, yearMonth]
   );
 
   const handleStatusChange = (id: string, status: TaskStatus) => {
-    if (updateTaskStatus(id, status)) setTasks(getTasks());
+    if (updateTaskStatus(id, status)) {
+      setTasks(getTasks());
+    }
   };
 
   const handleReassign = (id: string, assigneeId: string) => {
-    if (reassignTask(id, assigneeId)) setTasks(getTasks());
+    if (reassignTask(id, assigneeId)) {
+      setTasks(getTasks());
+    }
+  };
+
+  const handleCreateQuickTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickTitle.trim() || !selectedDate) return;
+
+    setIsSavingTask(true);
+    try {
+      await createTask({
+        title: quickTitle.trim(),
+        description: quickDescription.trim(),
+        assigneeId: quickAssigneeId || userId,
+        workType: quickWorkType,
+        priority: quickPriority,
+        scheduledDate: selectedDate,
+        dueTime: quickDueTime,
+        createdById: userId,
+      });
+
+      setQuickTitle('');
+      setQuickDescription('');
+      setQuickDueTime('');
+      setIsQuickAddOpen(false);
+
+      // Refresh tasks
+      const fresh = await fetchFreshTasksFromServer();
+      setTasks(fresh);
+    } catch (err) {
+      console.error('Failed to create task:', err);
+    } finally {
+      setIsSavingTask(false);
+    }
   };
 
   const formatSelectedLabel = () => {
@@ -192,34 +237,38 @@ export default function StaffCalendarPage() {
   };
 
   return (
-    <StaffPanel className="p-3 sm:p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-4">
-        <div className="min-w-0">
-          <StaffSectionTitle>
-            {isAdmin ? 'Team tasks' : 'My calendar'}
-          </StaffSectionTitle>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            {isAdmin
-              ? `${monthTotal} tasks this month`
-              : `${monthTotal} tasks · attendance from admin`}
+    <StaffPanel className="p-4 sm:p-6 space-y-6">
+      {/* Header with Navigation */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-5">
+        <div>
+          <div className="flex items-center gap-3">
+            <StaffSectionTitle>Team Calendar</StaffSectionTitle>
+            <span className="text-xs bg-indigo-50 text-indigo-700 font-bold px-2.5 py-1 rounded-full border border-indigo-100">
+              {monthTotal} tasks
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-gray-500 mt-1">
+            Track daily assignments across Social Media, WhatsApp, Clients, and Operations in one place.
           </p>
         </div>
-        <div className="flex items-center justify-between sm:justify-end gap-1 shrink-0">
+
+        {/* Month Switcher */}
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setYearMonth((m) => shiftYearMonth(m, -1))}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 text-lg leading-none"
+            className="w-9 h-9 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 flex items-center justify-center font-bold text-base transition"
             aria-label="Previous month"
           >
             ‹
           </button>
-          <span className="text-xs sm:text-sm font-medium text-gray-800 min-w-[100px] sm:min-w-[120px] text-center truncate">
+          <span className="text-sm font-semibold text-gray-900 min-w-[130px] text-center">
             {monthLabel(yearMonth)}
           </span>
           <button
             type="button"
             onClick={() => setYearMonth((m) => shiftYearMonth(m, 1))}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 text-lg leading-none"
+            className="w-9 h-9 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 flex items-center justify-center font-bold text-base transition"
             aria-label="Next month"
           >
             ›
@@ -227,111 +276,315 @@ export default function StaffCalendarPage() {
         </div>
       </div>
 
-      <div className="flex flex-col lg:grid lg:grid-cols-2 lg:gap-6">
-        <div className="min-w-0">
-          <div className="grid grid-cols-7 gap-0.5 sm:gap-1.5 text-center mb-0.5">
+      {/* Tabs Bar & Staff Selector */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-gray-50/70 p-2 rounded-2xl border border-gray-100">
+        {/* Horizontal Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+          {[
+            { id: 'all', label: 'All Tasks' },
+            { id: 'my', label: 'My Tasks' },
+            { id: 'social_media', label: '📱 Social Media' },
+            { id: 'whatsapp', label: '💬 WhatsApp' },
+            { id: 'sales', label: '📞 Sales & Calls' },
+            { id: 'operations', label: '📦 Operations' },
+            { id: 'overdue', label: '⚠️ Overdue' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id as CalendarTab)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                activeTab === tab.id
+                  ? 'bg-gray-900 text-white shadow-sm'
+                  : 'bg-white text-gray-600 hover:bg-gray-100/70 border border-gray-200/60'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Staff Filter Dropdown */}
+        {isAdmin && (
+          <div className="flex items-center gap-2 shrink-0">
+            <FiUser className="text-gray-400 text-sm" />
+            <select
+              value={selectedStaffFilter}
+              onChange={(e) => setSelectedStaffFilter(e.target.value)}
+              className="text-xs bg-white border border-gray-200 rounded-xl px-3 py-1.5 outline-none font-medium text-gray-700 focus:ring-2 focus:ring-gray-300"
+            >
+              <option value="all">All Team Members</option>
+              {staffList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+
+      {/* Main Grid: Calendar on Left, Tasks on Right */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Calendar Grid (7 Cols on LG) */}
+        <div className="lg:col-span-7 bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+          <div className="grid grid-cols-7 gap-1.5 text-center mb-2">
             {WEEKDAYS.map((day, i) => (
-              <div key={`wd-${i}`} className="text-gray-400 font-medium text-[10px] sm:text-xs py-0.5">
+              <div key={`wd-${i}`} className="text-gray-400 font-bold text-xs py-1">
                 {day}
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-7 gap-0.5 sm:gap-1.5">
+
+          <div className="grid grid-cols-7 gap-1.5">
             {cells.map((day, i) => {
               if (day == null) {
-                return <div key={`empty-${i}`} className="h-9 sm:h-auto sm:aspect-square" />;
+                return <div key={`empty-${i}`} className="aspect-square" />;
               }
+
               const dayTasks = tasksByDay[day] ?? [];
               const count = dayTasks.length;
-              const attStatus = attendanceByDay[day];
               const isSelected = selectedDay === day;
               const isToday = todayInMonth(yearMonth) === day;
-              const cellClass = isAdmin
-                ? taskDayClass(dayTasks)
-                : attStatus
-                  ? attendanceDayClass(attStatus)
-                  : 'bg-gray-50 text-gray-500 border-gray-100';
+              const cellColor = count > 0 ? taskDayClass(dayTasks) : 'bg-gray-50 text-gray-600 border-gray-100 hover:bg-gray-100/60';
 
               return (
                 <button
                   key={`day-${day}`}
                   type="button"
                   onClick={() => setSelectedDay(day)}
-                  className={`h-9 sm:aspect-square sm:h-auto rounded-lg sm:rounded-xl flex flex-col items-center justify-center transition-all border font-semibold text-[10px] sm:text-xs ${cellClass} ${
+                  className={`aspect-square rounded-2xl p-1.5 flex flex-col items-center justify-between transition-all border ${
                     isSelected
-                      ? 'ring-2 ring-gray-900 ring-offset-1 sm:ring-offset-2 lg:scale-105 shadow-sm z-10'
+                      ? 'ring-2 ring-gray-900 ring-offset-2 scale-105 z-10'
                       : ''
-                  } ${isToday && !isSelected ? 'ring-1 ring-gray-400' : ''}`}
+                  } ${cellColor}`}
                 >
-                  <span className="leading-none">{day}</span>
-                  {!isAdmin && attStatus ? (
-                    <span className="text-[8px] sm:text-[10px] leading-none mt-0.5 font-bold">
-                      {attendanceMark(attStatus)}
-                    </span>
-                  ) : count > 0 ? (
-                    <span
-                      className={`text-[8px] sm:text-[10px] leading-none mt-0.5 font-bold px-1 rounded-full ${
-                        isSelected || dayTasks.every((t) => t.status === 'done')
-                          ? 'bg-white/30'
-                          : 'bg-black/15'
-                      }`}
-                    >
+                  <span className={`text-xs ${isToday ? 'underline font-black' : 'font-medium'}`}>
+                    {day}
+                  </span>
+                  {count > 0 && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-black/20 text-white">
                       {count}
                     </span>
-                  ) : null}
+                  )}
                 </button>
               );
             })}
           </div>
 
-          <div className="flex flex-wrap gap-x-3 gap-y-1.5 mt-3 justify-center sm:justify-start">
-            {isAdmin ? (
-              <>
-                <Legend color="bg-green-500" label="Done" />
-                <Legend color="bg-yellow-400" label="Progress" />
-                <Legend color="bg-red-500" label="Pending" />
-              </>
+          {/* Color Legend */}
+          <div className="flex items-center justify-center gap-4 mt-6 pt-4 border-t border-gray-100">
+            <Legend color="bg-emerald-500" label="Done" />
+            <Legend color="bg-amber-400" label="In Progress" />
+            <Legend color="bg-red-500" label="Pending" />
+          </div>
+        </div>
+
+        {/* Selected Day Task Panel (5 Cols on LG) */}
+        <div className="lg:col-span-5 flex flex-col bg-gray-50/50 rounded-2xl border border-gray-200/80 p-4 sm:p-5">
+          <div className="flex items-center justify-between pb-3 border-b border-gray-200/60 mb-4">
+            <div>
+              <h3 className="font-bold text-gray-900 text-sm">{formatSelectedLabel()}</h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                {selectedTasks.length} task{selectedTasks.length !== 1 ? 's' : ''} scheduled
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setQuickAssigneeId(userId || staffList[0]?.id || '');
+                setIsQuickAddOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 hover:bg-gray-800 text-white rounded-xl text-xs font-semibold shadow-sm transition"
+            >
+              <FiPlus size={14} /> Add Task
+            </button>
+          </div>
+
+          {/* Task List for Selected Day */}
+          <div className="flex-1 overflow-y-auto space-y-3 max-h-[460px] pr-1">
+            {selectedTasks.length === 0 ? (
+              <div className="text-center py-12 text-gray-400 flex flex-col items-center gap-2">
+                <FiCalendar size={28} className="text-gray-300" />
+                <p className="text-sm font-medium">No tasks for this day</p>
+                <p className="text-xs text-gray-400">Click &quot;Add Task&quot; above to schedule work.</p>
+              </div>
             ) : (
-              <>
-                <Legend color="bg-green-500" label="Present" />
-                <Legend color="bg-red-500" label="Absent" />
-                <Legend color="bg-yellow-400" label="Holiday" />
-              </>
+              selectedTasks.map((task) => {
+                const assignee = getStaffMemberById(task.assigneeId);
+                const isOverdue = task.status !== 'done' && task.scheduledDate < todayStr;
+
+                return (
+                  <div
+                    key={task.id}
+                    className="p-3.5 bg-white rounded-xl border border-gray-200/70 shadow-xs space-y-2.5 hover:border-gray-300 transition"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${priorityBadge[task.priority || 'medium']}`}>
+                            {(task.priority || 'medium').toUpperCase()}
+                          </span>
+                          <span className="text-[10px] font-semibold bg-gray-100 text-gray-600 px-2 py-0.5 rounded-md">
+                            {WORK_TYPE_LABELS[task.workType]}
+                          </span>
+                          {isOverdue && (
+                            <span className="text-[10px] font-bold bg-red-100 text-red-700 px-2 py-0.5 rounded-md animate-pulse">
+                              OVERDUE
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="text-sm font-bold text-gray-900 leading-snug">{task.title}</h4>
+                      </div>
+                    </div>
+
+                    {task.description && (
+                      <p className="text-xs text-gray-600 line-clamp-2">{task.description}</p>
+                    )}
+
+                    <div className="flex items-center justify-between text-xs text-gray-500 pt-2 border-t border-gray-100">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-gray-700">{assignee?.name || 'Unassigned'}</span>
+                        {task.dueTime && (
+                          <span className="text-gray-400 flex items-center gap-0.5">
+                            · <FiClock size={11} /> {task.dueTime}
+                          </span>
+                        )}
+                      </div>
+
+                      <select
+                        value={task.status}
+                        onChange={(e) => handleStatusChange(task.id, e.target.value as TaskStatus)}
+                        className={`text-xs font-semibold px-2.5 py-1 rounded-lg border outline-none cursor-pointer ${statusBadge[task.status]}`}
+                      >
+                        <option value="pending">Pending</option>
+                        <option value="in_progress">In Progress</option>
+                        <option value="done">Done</option>
+                      </select>
+                    </div>
+                  </div>
+                );
+              })
             )}
           </div>
         </div>
+      </div>
 
-        <div className="mt-4 pt-4 border-t border-gray-100 lg:mt-0 lg:pt-0 lg:border-t-0 lg:border-l lg:pl-6">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <div className="min-w-0">
-              <p className="text-[10px] sm:text-xs font-medium text-gray-500 uppercase tracking-wide">
-                {formatSelectedLabel()}
-              </p>
-              <p className="text-xs sm:text-sm font-semibold text-gray-900 mt-0.5">
-                {selectedTasks.length} task{selectedTasks.length !== 1 ? 's' : ''}
-              </p>
+      {/* Quick Add Task Modal */}
+      {isQuickAddOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-base font-bold text-gray-900">Add Task for {formatSelectedLabel()}</h3>
+                <p className="text-xs text-gray-500">Quickly assign work for this specific day.</p>
+              </div>
+              <button
+                onClick={() => setIsQuickAddOpen(false)}
+                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100"
+              >
+                <FiX size={18} />
+              </button>
             </div>
-          </div>
 
-          <div className="lg:hidden">
-            <MobileTaskCards
-              tasks={selectedTasks}
-              isAdmin={isAdmin}
-              onStatusChange={handleStatusChange}
-            />
-          </div>
+            <form onSubmit={handleCreateQuickTask} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Task Title *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Call client regarding bulk order quotation"
+                  value={quickTitle}
+                  onChange={(e) => setQuickTitle(e.target.value)}
+                  className="w-full text-sm border border-gray-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-gray-400"
+                />
+              </div>
 
-          <div className="hidden lg:block overflow-x-auto -mx-1">
-            <StaffTasksTable
-              tasks={selectedTasks}
-              onStatusChange={handleStatusChange}
-              onReassign={isAdmin ? handleReassign : undefined}
-              allowReassign={isAdmin}
-              showAssignee={isAdmin}
-            />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Work Type</label>
+                  <select
+                    value={quickWorkType}
+                    onChange={(e) => setQuickWorkType(e.target.value as WorkType)}
+                    className="w-full text-sm border border-gray-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-gray-400 bg-white"
+                  >
+                    {(Object.keys(WORK_TYPE_LABELS) as WorkType[]).map((k) => (
+                      <option key={k} value={k}>
+                        {WORK_TYPE_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Priority</label>
+                  <select
+                    value={quickPriority}
+                    onChange={(e) => setQuickPriority(e.target.value as TaskPriority)}
+                    className="w-full text-sm border border-gray-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-gray-400 bg-white"
+                  >
+                    <option value="urgent">🔴 Urgent</option>
+                    <option value="high">🟠 High</option>
+                    <option value="medium">🔵 Medium</option>
+                    <option value="low">⚪ Low</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Assignee</label>
+                  <select
+                    value={quickAssigneeId}
+                    onChange={(e) => setQuickAssigneeId(e.target.value)}
+                    className="w-full text-sm border border-gray-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-gray-400 bg-white"
+                  >
+                    {staffList.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Due Time (Optional)</label>
+                  <input
+                    type="time"
+                    value={quickDueTime}
+                    onChange={(e) => setQuickDueTime(e.target.value)}
+                    className="w-full text-sm border border-gray-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-gray-400 bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Description / Instructions</label>
+                <textarea
+                  rows={2}
+                  placeholder="Optional details, customer numbers, or instructions..."
+                  value={quickDescription}
+                  onChange={(e) => setQuickDescription(e.target.value)}
+                  className="w-full text-sm border border-gray-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-gray-400"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t">
+                <button
+                  type="button"
+                  onClick={() => setIsQuickAddOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-gray-700 border border-gray-300 rounded-xl hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingTask}
+                  className="px-5 py-2 text-xs font-semibold text-white bg-gray-900 hover:bg-gray-800 rounded-xl disabled:opacity-50"
+                >
+                  {isSavingTask ? 'Saving...' : 'Save Task'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
-      </div>
+      )}
     </StaffPanel>
   );
 }

@@ -69,6 +69,14 @@ const staffMemberSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    assignedSocialAccounts: {
+      type: [String],
+      default: [],
+    },
+    assignedWhatsAppLines: {
+      type: [String],
+      default: [],
+    },
     storeName: {
       type: String,
       lowercase: true,
@@ -104,6 +112,8 @@ staffMemberSchema.methods.toSafeJSON = function () {
     avatarInitials: this.avatarInitials,
     phone: this.phone || '',
     active: this.active,
+    assignedSocialAccounts: this.assignedSocialAccounts || [],
+    assignedWhatsAppLines: this.assignedWhatsAppLines || [],
   };
 };
 

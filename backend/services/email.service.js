@@ -155,8 +155,13 @@ class EmailService {
   async sendOrderConfirmation(order) {
     const branding = await this._getStoreBranding(order.storeName);
     const customerInfo = order.customerInfo || {};
-    const toEmail = customerInfo.email || 'customer@example.com';
-    const toName = customerInfo.firstName ? `${customerInfo.firstName} ${customerInfo.lastName}` : 'Valued Customer';
+    const toEmail = customerInfo.email || order.shippingAddress?.email || order.address?.email || order.customerEmail || 'customer@example.com';
+    const toName = customerInfo.firstName
+      ? `${customerInfo.firstName} ${customerInfo.lastName || ''}`.trim()
+      : ([order.shippingAddress?.firstName, order.shippingAddress?.lastName].filter(Boolean).join(' ') ||
+         [order.address?.firstName, order.address?.lastName].filter(Boolean).join(' ') ||
+         order.customerName ||
+         'Valued Customer');
     
     const subject = `Order Confirmation - ${order.orderNumber}`;
     let itemsHtml = order.items.map(item => `
@@ -197,8 +202,13 @@ class EmailService {
   async sendOrderStatusUpdate(order) {
     const branding = await this._getStoreBranding(order.storeName);
     const customerInfo = order.customerInfo || {};
-    const toEmail = customerInfo.email || 'customer@example.com';
-    const toName = customerInfo.firstName ? `${customerInfo.firstName} ${customerInfo.lastName}` : 'Valued Customer';
+    const toEmail = customerInfo.email || order.shippingAddress?.email || order.address?.email || order.customerEmail || 'customer@example.com';
+    const toName = customerInfo.firstName
+      ? `${customerInfo.firstName} ${customerInfo.lastName || ''}`.trim()
+      : ([order.shippingAddress?.firstName, order.shippingAddress?.lastName].filter(Boolean).join(' ') ||
+         [order.address?.firstName, order.address?.lastName].filter(Boolean).join(' ') ||
+         order.customerName ||
+         'Valued Customer');
     
     const statusLabel = order.orderStatus.replace(/_/g, ' ').toUpperCase();
     const subject = `Update on your order: ${order.orderNumber}`;
@@ -252,8 +262,13 @@ class EmailService {
   async sendInvoiceEmail(order) {
     const branding = await this._getStoreBranding(order.storeName);
     const customerInfo = order.customerInfo || {};
-    const toEmail = customerInfo.email || 'customer@example.com';
-    const toName = customerInfo.firstName ? `${customerInfo.firstName} ${customerInfo.lastName}` : 'Valued Customer';
+    const toEmail = customerInfo.email || order.shippingAddress?.email || order.address?.email || order.customerEmail || 'customer@example.com';
+    const toName = customerInfo.firstName
+      ? `${customerInfo.firstName} ${customerInfo.lastName || ''}`.trim()
+      : ([order.shippingAddress?.firstName, order.shippingAddress?.lastName].filter(Boolean).join(' ') ||
+         [order.address?.firstName, order.address?.lastName].filter(Boolean).join(' ') ||
+         order.customerName ||
+         'Valued Customer');
     
     const subject = `Invoice for your order: ${order.orderNumber}`;
     const invoiceNum = order.invoice?.invoiceNumber || 'N/A';

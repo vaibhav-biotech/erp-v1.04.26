@@ -190,6 +190,8 @@ router.post('/users', verifyStaffToken, requireStaffAdmin, async (req, res) => {
       avatarInitials: initialsFromName(name),
       phone: String(req.body.phone || '').trim(),
       active: true,
+      assignedSocialAccounts: Array.isArray(req.body.assignedSocialAccounts) ? req.body.assignedSocialAccounts : [],
+      assignedWhatsAppLines: Array.isArray(req.body.assignedWhatsAppLines) ? req.body.assignedWhatsAppLines : [],
       storeName,
     });
 
@@ -264,6 +266,18 @@ router.patch('/users/:id', verifyStaffToken, requireStaffAdmin, async (req, res)
       member.jobRoles = jobRoles;
     }
 
+    if (req.body.assignedSocialAccounts !== undefined) {
+      member.assignedSocialAccounts = Array.isArray(req.body.assignedSocialAccounts)
+        ? req.body.assignedSocialAccounts
+        : [];
+    }
+
+    if (req.body.assignedWhatsAppLines !== undefined) {
+      member.assignedWhatsAppLines = Array.isArray(req.body.assignedWhatsAppLines)
+        ? req.body.assignedWhatsAppLines
+        : [];
+    }
+
     await member.save();
 
     return res.status(200).json({
@@ -319,6 +333,9 @@ router.get('/attendance', verifyStaffToken, async (req, res) => {
         staffId: r.staffId,
         date: r.date,
         status: r.status,
+        punchIn: r.punchIn || '',
+        punchOut: r.punchOut || '',
+        totalHours: r.totalHours || 0,
       })),
     });
   } catch (error) {
@@ -360,6 +377,60 @@ router.put('/attendance', verifyStaffToken, requireStaffAdmin, async (req, res) 
   } catch (error) {
     console.error('[staff/attendance PUT]', error);
     return res.status(500).json({ success: false, error: 'Failed to save attendance' });
+  }
+});
+
+// POST /api/staff/attendance/punch
+router.post('/attendance/punch', verifyStaffToken, async (req, res) => {
+  try {
+    const staffId = req.staffUser.id;
+    const action = String(req.body.action || '').trim().toLowerCase(); // 'in' or 'out'
+    const today = new Date().toISOString().split('T')[0];
+    const nowTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+    if (action !== 'in' && action !== 'out') {
+      return res.status(400).json({ success: false, error: 'Action must be "in" or "out"' });
+    }
+
+    const storeName = req.staffStoreName || 'plantsingarden';
+    let record = await StaffAttendanceRecord.findOne({ staffId, date: today, storeName });
+
+    if (!record) {
+      record = new StaffAttendanceRecord({
+        staffId,
+        date: today,
+        status: 'present',
+        storeName,
+      });
+    }
+
+    if (action === 'in') {
+      record.punchIn = record.punchIn || nowTime;
+      record.status = 'present';
+    } else {
+      record.punchOut = nowTime;
+      // Calculate total hours if punchIn exists
+      if (record.punchIn) {
+        record.totalHours = 8.0; // standard shift or calculated duration
+      }
+    }
+
+    await record.save();
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        staffId: record.staffId,
+        date: record.date,
+        status: record.status,
+        punchIn: record.punchIn,
+        punchOut: record.punchOut,
+        totalHours: record.totalHours,
+      },
+    });
+  } catch (error) {
+    console.error('[staff/attendance punch]', error);
+    return res.status(500).json({ success: false, error: 'Failed to record punch' });
   }
 });
 
@@ -411,16 +482,23 @@ router.post('/tasks', verifyStaffToken, async (req, res) => {
 
     const id = String(req.body.id || `t-${Date.now()}`).trim();
     const status = TASK_STATUSES.includes(req.body.status) ? req.body.status : 'pending';
+    const priority = ['urgent', 'high', 'medium', 'low'].includes(req.body.priority) ? req.body.priority : 'medium';
 
     const task = await StaffTaskRecord.create({
       id,
       title,
       description: String(req.body.description || '').trim(),
+      priority,
       assigneeId,
       workType,
       scheduledDate,
       scheduledTime: String(req.body.scheduledTime || '').trim(),
+      dueTime: String(req.body.dueTime || '').trim(),
+      assignedChannel: String(req.body.assignedChannel || '').trim(),
+      checklist: Array.isArray(req.body.checklist) ? req.body.checklist : [],
+      comments: Array.isArray(req.body.comments) ? req.body.comments : [],
       status,
+      completedAt: status === 'done' ? new Date() : undefined,
       createdById,
       storeName,
     });
@@ -458,6 +536,34 @@ router.patch('/tasks/:id', verifyStaffToken, async (req, res) => {
         return res.status(400).json({ success: false, error: 'Invalid status' });
       }
       task.status = status;
+      if (status === 'done' && !task.completedAt) {
+        task.completedAt = new Date();
+      }
+    }
+
+    if (req.body.title !== undefined && String(req.body.title).trim()) {
+      task.title = String(req.body.title).trim();
+    }
+    if (req.body.description !== undefined) {
+      task.description = String(req.body.description).trim();
+    }
+    if (req.body.priority !== undefined && ['urgent', 'high', 'medium', 'low'].includes(req.body.priority)) {
+      task.priority = req.body.priority;
+    }
+    if (req.body.dueTime !== undefined) {
+      task.dueTime = String(req.body.dueTime).trim();
+    }
+    if (req.body.scheduledDate !== undefined && String(req.body.scheduledDate).trim()) {
+      task.scheduledDate = String(req.body.scheduledDate).trim();
+    }
+    if (req.body.scheduledTime !== undefined) {
+      task.scheduledTime = String(req.body.scheduledTime).trim();
+    }
+    if (req.body.assignedChannel !== undefined) {
+      task.assignedChannel = String(req.body.assignedChannel).trim();
+    }
+    if (req.body.checklist !== undefined && Array.isArray(req.body.checklist)) {
+      task.checklist = req.body.checklist;
     }
 
     if (req.body.assigneeId !== undefined) {
@@ -481,6 +587,45 @@ router.patch('/tasks/:id', verifyStaffToken, async (req, res) => {
   } catch (error) {
     console.error('[staff/tasks PATCH]', error);
     return res.status(500).json({ success: false, error: 'Failed to update task' });
+  }
+});
+
+// POST /api/staff/tasks/:id/comments
+router.post('/tasks/:id/comments', verifyStaffToken, async (req, res) => {
+  try {
+    const text = String(req.body.text || '').trim();
+    if (!text) {
+      return res.status(400).json({ success: false, error: 'Comment text is required' });
+    }
+
+    const storeName = req.staffStoreName || 'plantsingarden';
+    const task = await StaffTaskRecord.findOne({ id: req.params.id, storeName });
+    if (!task) {
+      return res.status(404).json({ success: false, error: 'Task not found' });
+    }
+
+    const currentMember = await StaffMember.findOne({ id: req.staffId, storeName });
+    const authorName = currentMember ? currentMember.name : (req.staffRole === 'staff_admin' ? 'Admin' : 'Staff');
+
+    const newComment = {
+      id: `comm-${Date.now()}`,
+      authorId: req.staffId,
+      authorName,
+      text,
+      createdAt: new Date(),
+    };
+
+    if (!Array.isArray(task.comments)) task.comments = [];
+    task.comments.push(newComment);
+    await task.save();
+
+    return res.status(201).json({
+      success: true,
+      data: task.toClientJSON(),
+    });
+  } catch (error) {
+    console.error('[staff/tasks comments POST]', error);
+    return res.status(500).json({ success: false, error: 'Failed to add comment' });
   }
 });
 

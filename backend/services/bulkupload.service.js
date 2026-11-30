@@ -758,6 +758,153 @@ const searchProducts = async (query, limit = 20, storeName) => {
   }
 };
 
+const bulkUpdateProductImagesByMatch = async (items) => {
+  const results = {
+    total: items.length,
+    updatedCount: 0,
+    unmatchedCount: 0,
+    updated: [],
+    unmatched: []
+  };
+
+  const escapeRegex = (string) => String(string || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const name = String(item.name || '').trim();
+    const category = String(item.category || '').trim();
+    const subcategory = String(item.subcategory || '').trim();
+    const rawImages = Array.isArray(item.images)
+      ? item.images
+      : (typeof item.images === 'string' ? item.images.split(',') : []);
+    const images = rawImages.map(img => String(img).trim()).filter(Boolean);
+
+    if (!name || !category || !subcategory) {
+      results.unmatchedCount++;
+      results.unmatched.push({
+        row: i + 1,
+        name: name || 'N/A',
+        category: category || 'N/A',
+        subcategory: subcategory || 'N/A',
+        reason: 'Missing required field (Name, Category, or Subcategory)'
+      });
+      continue;
+    }
+
+    if (images.length === 0) {
+      results.unmatchedCount++;
+      results.unmatched.push({
+        row: i + 1,
+        name,
+        category,
+        subcategory,
+        reason: 'No image URLs provided'
+      });
+      continue;
+    }
+
+    try {
+      // 1. Resolve Category
+      const catDoc = await Category.findOne({
+        name: { $regex: new RegExp(`^${escapeRegex(category)}$`, 'i') }
+      });
+
+      const categoryQueries = [
+        { categoryName: { $regex: new RegExp(`^${escapeRegex(category)}$`, 'i') } },
+        { category: category }
+      ];
+      if (catDoc) {
+        categoryQueries.push({ category: catDoc._id.toString() });
+        categoryQueries.push({ category: catDoc._id });
+      }
+
+      // 2. Resolve Subcategory slug
+      const subSlug = toSlug(subcategory);
+      const subcategoryQueries = [
+        { subcategory: subSlug },
+        { subcategory: { $regex: new RegExp(`^${escapeRegex(subcategory)}$`, 'i') } },
+        { subcategory: { $regex: new RegExp(`^${escapeRegex(subSlug)}$`, 'i') } }
+      ];
+
+      // 3. Search database for matching product
+      let product = await Product.findOne({
+        name: { $regex: new RegExp(`^${escapeRegex(name)}$`, 'i') },
+        $or: categoryQueries,
+        $and: [{ $or: subcategoryQueries }]
+      });
+
+      // Fallback: If not found, try matching by name and category (in case subcategory slug formatting differs)
+      if (!product) {
+        product = await Product.findOne({
+          name: { $regex: new RegExp(`^${escapeRegex(name)}$`, 'i') },
+          $or: categoryQueries
+        });
+      }
+
+      if (!product) {
+        results.unmatchedCount++;
+        results.unmatched.push({
+          row: i + 1,
+          name,
+          category,
+          subcategory,
+          reason: 'No matching product found in database'
+        });
+        continue;
+      }
+
+      console.log(`\n📸 [BulkImageUpdate] Matched product "${product.name}" (ID: ${product._id}). Processing ${images.length} images...`);
+
+      // 4. Download and upload images to AWS S3
+      const { s3ImageUrls, errors: imgErrors } = await processProductImages(images, product.name);
+
+      if (s3ImageUrls.length === 0) {
+        results.unmatchedCount++;
+        results.unmatched.push({
+          row: i + 1,
+          name,
+          category,
+          subcategory,
+          reason: `Failed to upload images to S3: ${imgErrors.join('; ')}`
+        });
+        continue;
+      }
+
+      // 5. Replace images in DB
+      product.images = s3ImageUrls;
+      await product.save({ validateBeforeSave: false });
+
+      console.log(`✅ [BulkImageUpdate] Successfully updated ${s3ImageUrls.length} images for "${product.name}"`);
+
+      results.updatedCount++;
+      results.updated.push({
+        row: i + 1,
+        productId: product._id.toString(),
+        name: product.name,
+        category: product.categoryName || category,
+        subcategory: product.subcategory,
+        imageCount: s3ImageUrls.length,
+        images: s3ImageUrls
+      });
+    } catch (err) {
+      console.error(`Error updating images for product ${name}:`, err);
+      results.unmatchedCount++;
+      results.unmatched.push({
+        row: i + 1,
+        name,
+        category,
+        subcategory,
+        reason: err.message || 'Internal update error'
+      });
+    }
+  }
+
+  return {
+    success: true,
+    ...results
+  };
+};
+
 module.exports = {
   processBulkUpload,
   getAllProducts,
@@ -766,5 +913,6 @@ module.exports = {
   deleteProduct,
   bulkDeleteProducts,
   checkBulkDuplicates,
-  searchProducts
+  searchProducts,
+  bulkUpdateProductImagesByMatch
 };

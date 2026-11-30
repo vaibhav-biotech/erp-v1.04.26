@@ -415,22 +415,41 @@ router.delete('/:id', async (req, res) => {
 });
 /**
  * POST /api/products/bulk-image-update
- * Update images for multiple products using SKU
- * Body: { updates: [{ sku: '...', images: ['url1', 'url2'] }] }
+ * Update images for products either by Name + Category + Subcategory matching (preferred)
+ * or by SKU.
+ * Body: { updates: [...] } or { products: [...] }
  */
 router.post('/bulk-image-update', async (req, res) => {
   try {
-    const { updates } = req.body;
+    const rawItems = req.body.products || req.body.updates || req.body.rows || (Array.isArray(req.body) ? req.body : []);
     
-    if (!Array.isArray(updates) || updates.length === 0) {
-      return res.status(400).json({ success: false, error: 'updates array is required' });
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      return res.status(400).json({ success: false, error: 'Array of products/updates is required' });
     }
 
+    const { bulkUpdateProductImagesByMatch } = require('../services/bulkupload.service');
+    
+    // Check if items are match-based (have name, category, or subcategory)
+    const isMatchBased = rawItems.some(item => item && (item.name || item.Names || item.category || item.subcategory));
+
+    if (isMatchBased) {
+      const normalizedItems = rawItems.map(item => ({
+        name: item.name || item.Names || item.productName || item['Product Name'],
+        category: item.category || item.Category,
+        subcategory: item.subcategory || item.Subcategory,
+        images: item.images || item.imageUrls || item['Images Link'] || item['Image URLs'] || item['Images'] || []
+      }));
+
+      const matchResult = await bulkUpdateProductImagesByMatch(normalizedItems);
+      return res.status(200).json(matchResult);
+    }
+
+    // Fallback: SKU-based updates
     const Product = require('../models/Product');
     let successCount = 0;
     let notFoundSkus = [];
 
-    for (const update of updates) {
+    for (const update of rawItems) {
       const { sku, images } = update;
       if (!sku || !Array.isArray(images) || images.length === 0) continue;
 
@@ -440,9 +459,8 @@ router.post('/bulk-image-update', async (req, res) => {
         continue;
       }
 
-      // Append new images to existing ones, taking care not to exceed any limits, though there's none.
-      product.images = [...product.images, ...images];
-      await product.save({ validateBeforeSave: false }); // Skip validation just in case older products have bad data
+      product.images = images;
+      await product.save({ validateBeforeSave: false });
       successCount++;
     }
 
