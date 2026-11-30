@@ -21,7 +21,7 @@ export const STAFF_MOBILE_NAV: StaffNavItem[] = [
 /** Desktop sidebar — mobile nav + admin extras */
 export const STAFF_SIDEBAR_NAV: StaffNavItem[] = [
   ...STAFF_MOBILE_NAV,
-  { href: '/staff/team', label: 'Team', roles: ['staff_admin'], desktopOnly: true },
+  { href: '/staff/team', label: 'Leaderboard', desktopOnly: true },
   { href: '/staff/stores', label: 'Stores', roles: ['staff_admin'], desktopOnly: true },
   { href: '/staff/attendance', label: 'Attendance report', roles: ['staff_admin'], desktopOnly: true },
   { href: '/staff/profile', label: 'Profile', desktopOnly: true },

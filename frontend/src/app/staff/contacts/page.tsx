@@ -222,7 +222,7 @@ export default function StaffContactsPage() {
                 📊 Pipeline Board
               </button>
             </div>
-            {selectedIds.size > 0 && (
+            {isAdmin && selectedIds.size > 0 && (
               <button
                 type="button"
                 onClick={() => setShowBulkAssign(true)}
@@ -238,13 +238,15 @@ export default function StaffContactsPage() {
             >
               + Add contact
             </button>
-            <button
-              type="button"
-              onClick={() => setShowBulk(true)}
-              className="text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 px-4 py-2 rounded-2xl"
-            >
-              Bulk upload
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowBulk(true)}
+                className="text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 px-4 py-2 rounded-2xl"
+              >
+                Bulk upload
+              </button>
+            )}
           </div>
         </div>
 

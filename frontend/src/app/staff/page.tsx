@@ -1,18 +1,29 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import StaffStatCard from '@/components/staff/StaffStatCard';
 import StaffTasksTable from '@/components/staff/StaffTasksTable';
 import { StaffPanel, StaffSectionTitle } from '@/components/staff/StaffShell';
-import { getStaffSession, getTasks, reassignTask, updateTaskStatus } from '@/lib/staffAuth';
-import type { TaskStatus } from '@/lib/staffMockData';
+import {
+  getStaffSession,
+  getTasks,
+  reassignTask,
+  updateTaskStatus,
+  fetchFreshTasksFromServer,
+} from '@/lib/staffAuth';
+import { JOB_ROLE_LABELS, type TaskStatus } from '@/lib/staffMockData';
 
 export default function StaffDashboardPage() {
   const [tasks, setTasks] = useState(getTasks());
   const session = getStaffSession();
   const userId = session?.user.id;
   const isAdmin = session?.user.role === 'staff_admin';
+  const user = session?.user;
+
+  useEffect(() => {
+    fetchFreshTasksFromServer().then((fresh) => setTasks(fresh));
+  }, []);
 
   const myTasks = useMemo(() => {
     if (isAdmin) return tasks;
@@ -34,11 +45,84 @@ export default function StaffDashboardPage() {
 
   return (
     <>
+      {/* Top Welcome & Assigned Assets Card for Team Member */}
+      {!isAdmin && user && (
+        <div className="bg-gradient-to-r from-gray-900 to-gray-800 rounded-3xl p-5 text-white shadow-sm space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
+                Team Member Portal
+              </span>
+              <h2 className="text-xl font-bold mt-0.5">Welcome back, {user.name} 👋</h2>
+              <p className="text-xs text-gray-300 mt-1">
+                Roles: {user.jobRoles.map((r) => JOB_ROLE_LABELS[r] || r).join(', ')}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/staff/calendar"
+                className="text-xs bg-white/10 hover:bg-white/20 text-white font-medium px-3.5 py-2 rounded-xl transition border border-white/10"
+              >
+                📅 My Schedule
+              </Link>
+              <Link
+                href="/staff/contacts"
+                className="text-xs bg-emerald-500 hover:bg-emerald-600 text-white font-medium px-3.5 py-2 rounded-xl transition shadow-sm"
+              >
+                📞 My Call List
+              </Link>
+            </div>
+          </div>
+
+          {/* Assigned Channels and Numbers */}
+          {((user.assignedWhatsAppLines && user.assignedWhatsAppLines.length > 0) ||
+            (user.assignedSocialAccounts && user.assignedSocialAccounts.length > 0)) && (
+            <div className="pt-3 border-t border-white/10 flex flex-wrap items-center gap-3 text-xs">
+              {user.assignedWhatsAppLines && user.assignedWhatsAppLines.length > 0 && (
+                <div className="flex items-center gap-1.5 bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-xl border border-emerald-500/30">
+                  <span>💬 WhatsApp:</span>
+                  <span className="font-semibold text-white">{user.assignedWhatsAppLines.join(', ')}</span>
+                </div>
+              )}
+              {user.assignedSocialAccounts && user.assignedSocialAccounts.length > 0 && (
+                <div className="flex items-center gap-1.5 bg-pink-500/20 text-pink-300 px-3 py-1 rounded-xl border border-pink-500/30">
+                  <span>📸 Social:</span>
+                  <span className="font-semibold text-white">{user.assignedSocialAccounts.join(', ')}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Admin Operations Banner */}
+      {isAdmin && (
+        <div className="bg-gray-900 rounded-3xl p-5 text-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span className="text-xs font-semibold text-blue-400 uppercase tracking-wider">
+              Manager Command Center
+            </span>
+            <h2 className="text-xl font-bold mt-0.5">Team Operations & Tasks</h2>
+            <p className="text-xs text-gray-300 mt-1">
+              Overseeing tasks, client pipelines, and staff performance company-wide.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/staff/team"
+              className="text-xs bg-white text-gray-900 font-semibold px-4 py-2 rounded-xl hover:bg-gray-100 transition shadow-sm"
+            >
+              🏆 Performance & Roster
+            </Link>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <StaffStatCard label="Completed" value={doneToday} />
         <StaffStatCard label="Pending" value={pendingToday} />
         <StaffStatCard label="Today" value={todayTasks.length} />
-        <StaffStatCard label="Total" value={myTasks.length} />
+        <StaffStatCard label={isAdmin ? 'Team Total' : 'My Total'} value={myTasks.length} />
       </div>
 
       <StaffPanel>
@@ -60,8 +144,10 @@ export default function StaffDashboardPage() {
 
       <Link href="/staff/contacts" className="block">
         <StaffPanel className="hover:border-gray-300 transition-colors">
-          <p className="font-semibold text-gray-900">Call list</p>
-          <p className="text-sm text-gray-500 mt-1">Log calls & view contact history</p>
+          <p className="font-semibold text-gray-900">{isAdmin ? 'All Contacts & CRM' : 'My Call List'}</p>
+          <p className="text-sm text-gray-500 mt-1">
+            {isAdmin ? 'View and assign company contacts' : 'Your assigned leads and call history'}
+          </p>
         </StaffPanel>
       </Link>
 
@@ -69,14 +155,14 @@ export default function StaffDashboardPage() {
         <div className="grid sm:grid-cols-2 gap-4">
           <Link href="/staff/team" className="block">
             <StaffPanel className="hover:border-gray-300 transition-colors">
-              <p className="font-semibold text-gray-900">Create staff</p>
-              <p className="text-sm text-gray-500 mt-1">Username, password & roles</p>
+              <p className="font-semibold text-gray-900">Manage Team</p>
+              <p className="text-sm text-gray-500 mt-1">Create staff, assign WhatsApp lines & social handles</p>
             </StaffPanel>
           </Link>
           <Link href="/staff/attendance" className="block">
             <StaffPanel className="hover:border-gray-300 transition-colors">
               <p className="font-semibold text-gray-900">Attendance report</p>
-              <p className="text-sm text-gray-500 mt-1">Monthly team overview</p>
+              <p className="text-sm text-gray-500 mt-1">Monthly team overview & clock records</p>
             </StaffPanel>
           </Link>
         </div>

@@ -120,12 +120,18 @@ export default function StaffCalendarPage() {
 
   const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
+  // Base tasks: regular staff members only see tasks assigned to them; admin sees all team tasks
+  const baseTasks = useMemo(() => {
+    if (isAdmin) return tasks;
+    return tasks.filter((t) => t.assigneeId === userId);
+  }, [tasks, isAdmin, userId]);
+
   // Filter tasks based on Active Tab and Staff filter
   const filteredTasks = useMemo(() => {
-    let result = tasks;
+    let result = baseTasks;
 
-    // Staff filter
-    if (selectedStaffFilter !== 'all') {
+    // Staff filter (Admin only)
+    if (isAdmin && selectedStaffFilter !== 'all') {
       result = result.filter((t) => t.assigneeId === selectedStaffFilter);
     }
 
@@ -145,7 +151,7 @@ export default function StaffCalendarPage() {
     }
 
     return result;
-  }, [tasks, activeTab, selectedStaffFilter, userId, todayStr]);
+  }, [baseTasks, isAdmin, selectedStaffFilter, activeTab, userId, todayStr]);
 
   const tasksByDay = useMemo(() => {
     const map: Record<number, StaffTask[]> = {};
@@ -203,7 +209,7 @@ export default function StaffCalendarPage() {
       await createTask({
         title: quickTitle.trim(),
         description: quickDescription.trim(),
-        assigneeId: quickAssigneeId || userId,
+        assigneeId: isAdmin ? (quickAssigneeId || userId) : userId,
         workType: quickWorkType,
         priority: quickPriority,
         scheduledDate: selectedDate,
@@ -242,13 +248,15 @@ export default function StaffCalendarPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-5">
         <div>
           <div className="flex items-center gap-3">
-            <StaffSectionTitle>Team Calendar</StaffSectionTitle>
+            <StaffSectionTitle>{isAdmin ? 'Team Calendar' : 'My Schedule & Calendar'}</StaffSectionTitle>
             <span className="text-xs bg-indigo-50 text-indigo-700 font-bold px-2.5 py-1 rounded-full border border-indigo-100">
               {monthTotal} tasks
             </span>
           </div>
           <p className="text-xs sm:text-sm text-gray-500 mt-1">
-            Track daily assignments across Social Media, WhatsApp, Clients, and Operations in one place.
+            {isAdmin
+              ? 'Track daily assignments across Social Media, WhatsApp, Clients, and Operations in one place.'
+              : 'Your assigned daily tasks across Social Media, WhatsApp, Clients, and Operations.'}
           </p>
         </div>
 
@@ -280,15 +288,25 @@ export default function StaffCalendarPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-gray-50/70 p-2 rounded-2xl border border-gray-100">
         {/* Horizontal Tabs */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
-          {[
-            { id: 'all', label: 'All Tasks' },
-            { id: 'my', label: 'My Tasks' },
-            { id: 'social_media', label: '📱 Social Media' },
-            { id: 'whatsapp', label: '💬 WhatsApp' },
-            { id: 'sales', label: '📞 Sales & Calls' },
-            { id: 'operations', label: '📦 Operations' },
-            { id: 'overdue', label: '⚠️ Overdue' },
-          ].map((tab) => (
+          {(isAdmin
+            ? [
+                { id: 'all', label: 'All Tasks' },
+                { id: 'my', label: 'My Tasks' },
+                { id: 'social_media', label: '📱 Social Media' },
+                { id: 'whatsapp', label: '💬 WhatsApp' },
+                { id: 'sales', label: '📞 Sales & Calls' },
+                { id: 'operations', label: '📦 Operations' },
+                { id: 'overdue', label: '⚠️ Overdue' },
+              ]
+            : [
+                { id: 'all', label: 'My Schedule' },
+                { id: 'social_media', label: '📱 Social Media' },
+                { id: 'whatsapp', label: '💬 WhatsApp' },
+                { id: 'sales', label: '📞 Sales & Calls' },
+                { id: 'operations', label: '📦 Operations' },
+                { id: 'overdue', label: '⚠️ Overdue' },
+              ]
+          ).map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as CalendarTab)}
@@ -529,20 +547,29 @@ export default function StaffCalendarPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Assignee</label>
-                  <select
-                    value={quickAssigneeId}
-                    onChange={(e) => setQuickAssigneeId(e.target.value)}
-                    className="w-full text-sm border border-gray-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-gray-400 bg-white"
-                  >
-                    {staffList.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {isAdmin ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Assignee</label>
+                    <select
+                      value={quickAssigneeId}
+                      onChange={(e) => setQuickAssigneeId(e.target.value)}
+                      className="w-full text-sm border border-gray-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-gray-400 bg-white"
+                    >
+                      {staffList.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Assigned To</label>
+                    <div className="text-sm font-medium text-gray-800 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 truncate">
+                      👤 Myself ({session?.user.name})
+                    </div>
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 mb-1">Due Time (Optional)</label>
                   <input

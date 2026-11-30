@@ -1,10 +1,16 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import StaffTaskForm from '@/components/staff/StaffTaskForm';
 import StaffTasksTable from '@/components/staff/StaffTasksTable';
 import { StaffPanel, StaffSectionTitle } from '@/components/staff/StaffShell';
-import { getStaffSession, getTasks, reassignTask, updateTaskStatus } from '@/lib/staffAuth';
+import {
+  getStaffSession,
+  getTasks,
+  reassignTask,
+  updateTaskStatus,
+  fetchFreshTasksFromServer,
+} from '@/lib/staffAuth';
 import type { TaskStatus } from '@/lib/staffMockData';
 
 type Tab = 'all' | 'today' | 'upcoming' | 'done';
@@ -16,7 +22,13 @@ export default function StaffTasksPage() {
   const userId = session?.user.id ?? '';
   const isAdmin = session?.user.role === 'staff_admin';
 
-  const reload = () => setTasks(getTasks());
+  const reload = () => {
+    fetchFreshTasksFromServer().then((fresh) => setTasks(fresh));
+  };
+
+  useEffect(() => {
+    reload();
+  }, []);
   const today = new Date().toISOString().slice(0, 10);
 
   const filtered = useMemo(() => {
@@ -66,7 +78,9 @@ export default function StaffTasksPage() {
       </div>
       <StaffSectionTitle>{isAdmin ? 'All team tasks' : 'My tasks'}</StaffSectionTitle>
       <p className="text-xs text-gray-500 mt-1 mb-3">
-        Tasks created by admin or staff appear here for everyone with access.
+        {isAdmin
+          ? 'Delegate, prioritize, and track tasks across all team members.'
+          : 'Your daily tasks and assignments from management.'}
       </p>
       <StaffTasksTable
         tasks={filtered}

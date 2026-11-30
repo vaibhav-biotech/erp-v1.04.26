@@ -31,14 +31,8 @@ export default function StaffTeamPage() {
   }, []);
 
   useEffect(() => {
-    if (!isAdmin) {
-      router.replace('/staff');
-      return;
-    }
     fetchFreshTasksFromServer().then((fresh) => setTasks(fresh));
-  }, [isAdmin, router]);
-
-  if (!isAdmin) return null;
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -56,26 +50,30 @@ export default function StaffTeamPage() {
           >
             🏆 Performance & Leaderboard
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('roster')}
-            className={`px-4 py-2 text-sm font-semibold rounded-xl transition-all ${
-              activeTab === 'roster'
-                ? 'bg-gray-900 text-white shadow-sm'
-                : 'text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200'
-            }`}
-          >
-            👥 Team Roster & Roles ({members.length})
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('roster')}
+              className={`px-4 py-2 text-sm font-semibold rounded-xl transition-all ${
+                activeTab === 'roster'
+                  ? 'bg-gray-900 text-white shadow-sm'
+                  : 'text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200'
+              }`}
+            >
+              👥 Team Roster & Roles ({members.length})
+            </button>
+          )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCreate(true)}
-          className="text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 px-4 py-2 rounded-2xl shadow-sm transition"
-        >
-          + Create staff
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setShowCreate(true)}
+            className="text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 px-4 py-2 rounded-2xl shadow-sm transition"
+          >
+            + Create staff
+          </button>
+        )}
       </div>
 
       {/* Tab 1: Staff Performance Board */}
