@@ -49,6 +49,18 @@ interface ChatContextType {
 
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
 
+const getSocketServerUrl = (): string => {
+  if (typeof window !== 'undefined') {
+    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    if (isLocalhost) {
+      const rawUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5050';
+      return rawUrl.replace(/\/api(?:\/.*)?$/, '').replace(/\/+$/, '');
+    }
+    return window.location.origin;
+  }
+  return getApiBaseUrl();
+};
+
 export const ChatProvider = ({ children }: { children: ReactNode }) => {
   const { admin, adminToken } = useAuth();
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -67,8 +79,12 @@ export const ChatProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
-    const socketInstance = io(getApiBaseUrl(), {
-      transports: ['websocket'],
+    const socketInstance = io(getSocketServerUrl(), {
+      path: '/api/socket.io',
+      transports: ['polling', 'websocket'],
+      reconnectionAttempts: 5,
+      reconnectionDelay: 2000,
+      reconnectionDelayMax: 10000,
     });
 
     socketInstance.on('connect', () => {
@@ -104,8 +120,8 @@ export const ChatProvider = ({ children }: { children: ReactNode }) => {
 
   // Reset title when unread is 0
   useEffect(() => {
-    if (unreadTotal === 0) {
-      document.title = 'ERP Dashboard'; // Default title or original
+    if (unreadTotal === 0 && typeof document !== 'undefined' && document.title.includes('New Message!')) {
+      document.title = 'Plants in Garden';
     }
   }, [unreadTotal]);
 

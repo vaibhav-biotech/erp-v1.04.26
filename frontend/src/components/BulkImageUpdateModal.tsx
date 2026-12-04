@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   FiX, 
   FiUpload, 
@@ -53,13 +53,27 @@ interface UpdateResultSummary {
   unmatched: UnmatchedProduct[];
 }
 
+interface BatchProgress {
+  processed: number;
+  total: number;
+  currentBatch: number;
+  totalBatches: number;
+  updatedSoFar: number;
+  unmatchedSoFar: number;
+}
+
+const BULK_IMAGE_BATCH_SIZE = 5;
+
 export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete }: BulkImageUpdateModalProps) {
   const [file, setFile] = useState<File | null>(null);
   const [parsedRows, setParsedRows] = useState<ParsedImageRow[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isStopping, setIsStopping] = useState(false);
+  const [progress, setProgress] = useState<BatchProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<UpdateResultSummary | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const cancelRef = useRef(false);
 
   if (!isOpen) return null;
 
@@ -211,41 +225,148 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
     }
   };
 
-  // 3. Process Bulk Update via Backend
+  // 3. Process Bulk Update via Backend in small batches to avoid 504 Gateway Timeouts
   const handleStartUpdate = async () => {
     if (parsedRows.length === 0) return;
 
+    cancelRef.current = false;
+    setIsStopping(false);
     setIsProcessing(true);
     setError(null);
     setResult(null);
 
+    const total = parsedRows.length;
+    const totalBatches = Math.ceil(total / BULK_IMAGE_BATCH_SIZE);
+    const allUpdated: UpdatedProduct[] = [];
+    const allUnmatched: UnmatchedProduct[] = [];
+    let processedCount = 0;
+
+    setProgress({
+      processed: 0,
+      total,
+      currentBatch: 1,
+      totalBatches,
+      updatedSoFar: 0,
+      unmatchedSoFar: 0,
+    });
+
     try {
       const adminToken = localStorage.getItem('adminToken');
-      const response = await fetch(buildApiUrl('/api/products/bulk-image-update'), {
-        method: 'POST',
-        headers: {
-          ...getApiHeaders(adminToken || undefined),
-          'Authorization': `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ products: parsedRows }),
-      });
+      const headers: Record<string, string> = {
+        ...getApiHeaders(adminToken || undefined),
+        'Content-Type': 'application/json',
+      };
+      if (adminToken) {
+        headers['Authorization'] = `Bearer ${adminToken}`;
+      }
 
-      const data = await response.json();
+      for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
+        if (cancelRef.current) {
+          setError(`Upload stopped after ${processedCount} of ${total} products. Completed updates were saved.`);
+          break;
+        }
 
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || 'Failed to process bulk image updates');
+        const start = batchIndex * BULK_IMAGE_BATCH_SIZE;
+        const batch = parsedRows.slice(start, start + BULK_IMAGE_BATCH_SIZE);
+
+        setProgress({
+          processed: processedCount,
+          total,
+          currentBatch: batchIndex + 1,
+          totalBatches,
+          updatedSoFar: allUpdated.length,
+          unmatchedSoFar: allUnmatched.length,
+        });
+
+        try {
+          const response = await fetch(buildApiUrl('/api/products/bulk-image-update'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ products: batch }),
+          });
+
+          const rawText = await response.text();
+          let data: any = null;
+          try {
+            data = rawText ? JSON.parse(rawText) : null;
+          } catch {
+            data = null;
+          }
+
+          if (response.status === 401 || response.status === 403) {
+            throw new Error(data?.error || 'Authentication failed. Please sign in again and retry.');
+          }
+
+          if (!response.ok || !data?.success) {
+            const reason =
+              data?.error ||
+              (response.status === 504
+                ? 'Server gateway timed out (HTTP 504) while uploading images for this batch'
+                : `Server error (HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''})`);
+
+            batch.forEach((row, idx) => {
+              allUnmatched.push({
+                row: start + idx + 1,
+                name: row.name,
+                category: row.category,
+                subcategory: row.subcategory,
+                reason,
+              });
+            });
+          } else {
+            const batchUpdated: UpdatedProduct[] = Array.isArray(data.updated) ? data.updated : [];
+            const batchUnmatched: UnmatchedProduct[] = Array.isArray(data.unmatched) ? data.unmatched : [];
+
+            batchUpdated.forEach((item) => {
+              allUpdated.push({
+                ...item,
+                row: start + (item.row || 1),
+              });
+            });
+
+            batchUnmatched.forEach((item) => {
+              allUnmatched.push({
+                ...item,
+                row: start + (item.row || 1),
+              });
+            });
+          }
+        } catch (batchErr: any) {
+          if (batchErr?.message?.includes('Authentication failed')) {
+            throw batchErr;
+          }
+          const reason = batchErr?.message || 'Network error while processing batch';
+          batch.forEach((row, idx) => {
+            allUnmatched.push({
+              row: start + idx + 1,
+              name: row.name,
+              category: row.category,
+              subcategory: row.subcategory,
+              reason,
+            });
+          });
+        }
+
+        processedCount += batch.length;
+        setProgress({
+          processed: processedCount,
+          total,
+          currentBatch: Math.min(batchIndex + 1, totalBatches),
+          totalBatches,
+          updatedSoFar: allUpdated.length,
+          unmatchedSoFar: allUnmatched.length,
+        });
       }
 
       setResult({
-        total: data.total || parsedRows.length,
-        updatedCount: data.updatedCount || 0,
-        unmatchedCount: data.unmatchedCount || 0,
-        updated: data.updated || [],
-        unmatched: data.unmatched || [],
+        total: processedCount || total,
+        updatedCount: allUpdated.length,
+        unmatchedCount: allUnmatched.length,
+        updated: allUpdated,
+        unmatched: allUnmatched,
       });
 
-      if (onUploadComplete && data.updatedCount > 0) {
+      if (onUploadComplete && allUpdated.length > 0) {
         onUploadComplete();
       }
     } catch (err: any) {
@@ -253,14 +374,23 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
       setError(err.message || 'An unexpected error occurred while updating images');
     } finally {
       setIsProcessing(false);
+      setIsStopping(false);
+      setProgress(null);
     }
   };
 
+  const handleStopUpdate = () => {
+    cancelRef.current = true;
+    setIsStopping(true);
+  };
+
   const handleReset = () => {
+    cancelRef.current = false;
     setFile(null);
     setParsedRows([]);
     setResult(null);
     setError(null);
+    setProgress(null);
   };
 
   return (
@@ -294,6 +424,38 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
             <div className="p-4 bg-red-50 text-red-700 rounded-xl text-sm border border-red-200 flex items-center gap-3">
               <FiAlertTriangle className="shrink-0 text-red-500" size={18} />
               <span>{error}</span>
+            </div>
+          )}
+
+          {/* Live Batch Progress Bar */}
+          {isProcessing && progress && (
+            <div className="p-4 bg-indigo-50/70 border border-indigo-200 rounded-xl flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <div className="font-semibold text-indigo-950 flex items-center gap-2">
+                  <FiRefreshCw className="animate-spin text-indigo-600" size={16} />
+                  <span>
+                    {isStopping
+                      ? 'Stopping after current batch finishes...'
+                      : `Uploading Batch ${progress.currentBatch} of ${progress.totalBatches}`}
+                  </span>
+                </div>
+                <span className="font-mono text-xs font-semibold text-indigo-700">
+                  {progress.processed} / {progress.total} products ({Math.round((progress.processed / Math.max(progress.total, 1)) * 100)}%)
+                </span>
+              </div>
+              <div className="w-full h-2.5 bg-indigo-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-indigo-600 transition-all duration-300 rounded-full"
+                  style={{ width: `${Math.min(100, Math.round((progress.processed / Math.max(progress.total, 1)) * 100))}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-800">
+                <div className="flex items-center gap-4">
+                  <span className="text-emerald-700 font-semibold">Updated: {progress.updatedSoFar}</span>
+                  <span className="text-amber-700 font-semibold">Unmatched / Skipped: {progress.unmatchedSoFar}</span>
+                </div>
+                <span className="text-indigo-600">Processing {BULK_IMAGE_BATCH_SIZE} products per request to prevent timeouts</span>
+              </div>
             </div>
           )}
 
@@ -495,13 +657,22 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
           )}
 
           <div className="flex items-center gap-3">
-            <button
-              onClick={onClose}
-              disabled={isProcessing}
-              className="px-5 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 transition font-medium text-sm disabled:opacity-50"
-            >
-              {result ? 'Done' : 'Cancel'}
-            </button>
+            {isProcessing ? (
+              <button
+                onClick={handleStopUpdate}
+                disabled={isStopping}
+                className="px-4 py-2 border border-red-300 text-red-700 bg-red-50 rounded-lg hover:bg-red-100 transition font-medium text-sm disabled:opacity-50"
+              >
+                {isStopping ? 'Stopping...' : 'Stop Upload'}
+              </button>
+            ) : (
+              <button
+                onClick={onClose}
+                className="px-5 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 transition font-medium text-sm"
+              >
+                {result ? 'Done' : 'Cancel'}
+              </button>
+            )}
 
             {!result && (
               <button
@@ -512,7 +683,9 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
                 {isProcessing ? (
                   <>
                     <FiRefreshCw className="animate-spin" size={16} />
-                    Processing & Uploading to S3...
+                    {progress
+                      ? `Uploading (${progress.processed}/${progress.total})...`
+                      : 'Processing & Uploading to S3...'}
                   </>
                 ) : (
                   <>

@@ -611,9 +611,12 @@ const server = app.listen(PORT, () => {
   
 });
 
-// Socket.IO Setup
+// Socket.IO Setup (served under /api/socket.io so Nginx /api/ proxy forwards WS & polling cleanly)
 const { Server } = require('socket.io');
-const io = new Server(server, { cors: corsOptions });
+const io = new Server(server, {
+  path: '/api/socket.io',
+  cors: corsOptions,
+});
 const setupChatSocket = require('./socket/chatSocket');
 setupChatSocket(io);
 

@@ -768,6 +768,7 @@ const bulkUpdateProductImagesByMatch = async (items) => {
   };
 
   const escapeRegex = (string) => String(string || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const categoryCache = new Map();
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -804,10 +805,15 @@ const bulkUpdateProductImagesByMatch = async (items) => {
     }
 
     try {
-      // 1. Resolve Category
-      const catDoc = await Category.findOne({
-        name: { $regex: new RegExp(`^${escapeRegex(category)}$`, 'i') }
-      });
+      // 1. Resolve Category (cached per call)
+      const catKey = category.toLowerCase();
+      let catDoc = categoryCache.has(catKey) ? categoryCache.get(catKey) : undefined;
+      if (catDoc === undefined) {
+        catDoc = await Category.findOne({
+          name: { $regex: new RegExp(`^${escapeRegex(category)}$`, 'i') }
+        });
+        categoryCache.set(catKey, catDoc || null);
+      }
 
       const categoryQueries = [
         { categoryName: { $regex: new RegExp(`^${escapeRegex(category)}$`, 'i') } },
