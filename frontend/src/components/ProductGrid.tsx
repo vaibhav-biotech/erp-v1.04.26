@@ -34,9 +34,15 @@ export default function ProductGrid({
   categoryName,
   onFilterChange
 }: ProductGridProps) {
+  const maxProductPrice = useMemo(() => {
+    const highest = products.reduce((max, p) => Math.max(max, Number(p.finalPrice) || 0), 0);
+    return Math.max(10000, Math.ceil(highest / 500) * 500);
+  }, [products]);
+
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [gridColumns, setGridColumns] = useState<GridColumns>(3);
+  const [priceFilterApplied, setPriceFilterApplied] = useState(false);
   const [filters, setFilters] = useState({
     priceRange: [0, 10000] as [number, number],
     rating: 0,
@@ -66,13 +72,13 @@ export default function ProductGrid({
 
   const filteredProducts = useMemo(() => {
     return sortedProducts.filter((product) => {
-      const inPriceRange = product.finalPrice >= filters.priceRange[0] && product.finalPrice <= filters.priceRange[1];
+      const inPriceRange = !priceFilterApplied || (product.finalPrice >= filters.priceRange[0] && product.finalPrice <= filters.priceRange[1]);
       const meetsRating = product.rating >= filters.rating;
       const inStock = !filters.inStock || product.stock > 0;
 
       return inPriceRange && meetsRating && inStock;
     });
-  }, [sortedProducts, filters]);
+  }, [sortedProducts, filters, priceFilterApplied]);
 
   const gridColsClass = {
     2: 'grid-cols-2',
@@ -86,8 +92,14 @@ export default function ProductGrid({
       <FilterPanel
         isOpen={showFilters}
         onClose={() => setShowFilters(false)}
-        filters={filters}
-        onFiltersChange={(newFilters: any) => {
+        maxPrice={maxProductPrice}
+        filters={{
+          ...filters,
+          priceRange: priceFilterApplied ? filters.priceRange : [0, maxProductPrice],
+        }}
+        onFiltersChange={(newFilters: { priceRange: [number, number]; rating: number; inStock: boolean }) => {
+          const isFullRange = newFilters.priceRange[0] <= 0 && newFilters.priceRange[1] >= maxProductPrice;
+          setPriceFilterApplied(!isFullRange);
           setFilters(newFilters);
           onFilterChange?.(newFilters);
         }}

@@ -7,17 +7,19 @@ import { FiX } from 'react-icons/fi';
 interface FilterPanelProps {
   isOpen: boolean;
   onClose: () => void;
+  maxPrice?: number;
   filters: {
     priceRange: [number, number];
     rating: number;
     inStock: boolean;
   };
-  onFiltersChange: (filters: any) => void;
+  onFiltersChange: (filters: { priceRange: [number, number]; rating: number; inStock: boolean }) => void;
 }
 
 export default function FilterPanel({
   isOpen,
   onClose,
+  maxPrice = 10000,
   filters,
   onFiltersChange
 }: FilterPanelProps) {
@@ -34,7 +36,7 @@ export default function FilterPanel({
 
   const handleClear = () => {
     const clearedFilters = {
-      priceRange: [0, 1000] as [number, number],
+      priceRange: [0, maxPrice] as [number, number],
       rating: 0,
       inStock: false
     };
@@ -91,7 +93,7 @@ export default function FilterPanel({
                 <input
                   type="range"
                   min="0"
-                  max="1000"
+                  max={maxPrice}
                   value={localFilters.priceRange[0]}
                   onChange={(e) =>
                     setLocalFilters((prev) => ({
@@ -111,7 +113,7 @@ export default function FilterPanel({
                 <input
                   type="range"
                   min="0"
-                  max="1000"
+                  max={maxPrice}
                   value={localFilters.priceRange[1]}
                   onChange={(e) =>
                     setLocalFilters((prev) => ({

@@ -102,7 +102,7 @@ export default function PublicNavbar() {
       setIsSuggestionsLoading(true);
       setShowSuggestions(true);
       try {
-        const res = await fetch(buildApiUrl('/api/products?status=active&limit=500'), {
+        const res = await fetch(buildApiUrl('/api/products?status=active&limit=1000'), {
           headers: getApiHeaders(),
         });
         if (res.ok) {

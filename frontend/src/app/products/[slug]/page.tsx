@@ -39,8 +39,8 @@ interface Props {
 
 export default function ProductsPage({ params }: Props) {
   const { slug } = use(params);
-  const PRODUCTS_PAGE_CACHE_TTL_MS = 5 * 60 * 1000;
-  const cacheKey = `products_page_${slug}`;
+  const PRODUCTS_PAGE_CACHE_TTL_MS = 60 * 1000;
+  const cacheKey = `products_page_v2_${slug}`;
   const normalizeSlug = (value: string) => String(value || '')
     .toLowerCase()
     .trim()
@@ -142,7 +142,7 @@ export default function ProductsPage({ params }: Props) {
 
         if (!isMainCategory && !foundSubcategory) {
           const prodRes = await fetch(
-            buildApiUrl('/api/products?status=active&limit=120'),
+            buildApiUrl('/api/products?status=active&limit=1000'),
             { signal: controller.signal, headers: getApiHeaders() }
           );
 
@@ -195,7 +195,7 @@ export default function ProductsPage({ params }: Props) {
         }
 
         const prodRes = await fetch(
-          buildApiUrl(`/api/products?status=active&category=${encodeURIComponent(foundCategoryId)}&limit=120`),
+          buildApiUrl(`/api/products?status=active&category=${encodeURIComponent(foundCategoryId)}&limit=1000`),
           { signal: controller.signal, headers: getApiHeaders() }
         );
 
@@ -206,6 +206,7 @@ export default function ProductsPage({ params }: Props) {
         // Filter client-side only for subcategory if needed
         const filtered = (prodData.data || []).filter((p: Product) => {
           const matchesCategory = p.category === foundCategoryId
+            || p.category?.toLowerCase() === resolvedCategoryName.toLowerCase()
             || p.categoryName?.toLowerCase() === resolvedCategoryName.toLowerCase();
           if (!isMainCategory) {
             const normalizedPageSlug = normalizeSlug(slug);

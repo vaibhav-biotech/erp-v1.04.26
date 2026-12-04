@@ -454,65 +454,100 @@ const processBulkUpload = async (products, options = {}) => {
  */
 const getAllProducts = async (filters) => {
   try {
-    let query = {};
+    const mongoose = require('mongoose');
+    const escapeRegexStr = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const andConditions = [];
 
     if (filters?.storeName) {
       const storeAliases = buildStoreNameAliases(filters.storeName);
-      query.$or = [
-        { storeName: { $in: storeAliases } },
-        { storeName: { $exists: false } },
-        { storeName: null },
-        { storeName: '' },
-      ];
+      andConditions.push({
+        $or: [
+          { storeName: { $in: storeAliases } },
+          { storeName: { $exists: false } },
+          { storeName: null },
+          { storeName: '' },
+        ],
+      });
     }
 
     if (filters?.category) {
-      query.category = filters.category;
+      const rawCat = String(filters.category).trim();
+      const catOr = [{ category: rawCat }];
+
+      let catDoc = null;
+      if (mongoose.Types.ObjectId.isValid(rawCat)) {
+        catDoc = await Category.findById(rawCat).lean();
+      }
+      if (!catDoc) {
+        catDoc = await Category.findOne({
+          $or: [
+            { name: new RegExp(`^${escapeRegexStr(rawCat)}$`, 'i') },
+            { slug: new RegExp(`^${escapeRegexStr(rawCat)}$`, 'i') },
+          ],
+        }).lean();
+      }
+
+      if (catDoc) {
+        const catIdStr = catDoc._id.toString();
+        if (catIdStr !== rawCat) {
+          catOr.push({ category: catIdStr });
+        }
+        if (catDoc.name) {
+          const nameRegex = new RegExp(`^${escapeRegexStr(catDoc.name)}$`, 'i');
+          catOr.push({ categoryName: nameRegex }, { category: nameRegex });
+        }
+      } else {
+        const rawRegex = new RegExp(`^${escapeRegexStr(rawCat)}$`, 'i');
+        catOr.push({ categoryName: rawRegex });
+      }
+
+      andConditions.push({ $or: catOr });
     }
 
     if (filters?.categoryName) {
-      const regex = new RegExp(`^${filters.categoryName}$`, 'i');
-      const catOr = [{ categoryName: regex }, { category: regex }];
-      
-      if (query.$or) {
-        query.$and = [{ $or: query.$or }, { $or: catOr }];
-        delete query.$or;
-      } else {
-        query.$or = catOr;
-      }
+      const regex = new RegExp(`^${escapeRegexStr(filters.categoryName)}$`, 'i');
+      andConditions.push({ $or: [{ categoryName: regex }, { category: regex }] });
     }
 
     if (filters?.search) {
-      const searchRegex = new RegExp(filters.search, 'i');
-      const searchOr = [
-        { name: { $regex: searchRegex } },
-        { sku: { $regex: searchRegex } },
-        { categoryName: { $regex: searchRegex } },
-        { tags: { $regex: searchRegex } }
-      ];
-      if (query.$or) {
-        query.$and = [{ $or: query.$or }, { $or: searchOr }];
-        delete query.$or;
-      } else if (query.$and) {
-        query.$and.push({ $or: searchOr });
-      } else {
-        query.$or = searchOr;
-      }
+      const searchRegex = new RegExp(escapeRegexStr(filters.search), 'i');
+      andConditions.push({
+        $or: [
+          { name: { $regex: searchRegex } },
+          { sku: { $regex: searchRegex } },
+          { categoryName: { $regex: searchRegex } },
+          { tags: { $regex: searchRegex } },
+        ],
+      });
     }
 
     if (filters?.status) {
-      query.status = filters.status;
+      if (filters.status === 'active') {
+        // Treat legacy products without an explicit status field as active while hiding draft/inactive
+        andConditions.push({
+          $or: [
+            { status: 'active' },
+            { status: { $exists: false } },
+            { status: null },
+            { status: '' },
+          ],
+        });
+      } else {
+        andConditions.push({ status: filters.status });
+      }
     }
 
     if (filters?.stockStatus) {
       if (filters.stockStatus === 'in-stock') {
-        query.stock = { $gt: 0 };
+        andConditions.push({ stock: { $gt: 0 } });
       } else if (filters.stockStatus === 'low-stock') {
-        query.stock = { $gt: 0, $lt: 100 };
+        andConditions.push({ stock: { $gt: 0, $lt: 100 } });
       } else if (filters.stockStatus === 'out-of-stock') {
-        query.stock = 0;
+        andConditions.push({ stock: 0 });
       }
     }
+
+    const query = andConditions.length > 0 ? { $and: andConditions } : {};
 
     const limit = filters?.limit || 50;
     const skip = filters?.skip || 0;
