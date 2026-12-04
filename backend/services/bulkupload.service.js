@@ -1,13 +1,23 @@
 const Product = require('../models/Product');
 const Category = require('../models/Category');
 const StockMovement = require('../models/StockMovement');
-const { uploadImageToS3 } = require('./s3.service');
+const { uploadImageToS3, isOwnS3Url } = require('./s3.service');
 const { downloadFromGoogleDrive } = require('./drive.service');
 const { optimizeImage } = require('./imageOptimize.service');
 const { patchBulkUploadJob } = require('./bulkUploadJobs');
 const { validateProduct, validateBulkProducts } = require('./validation.service');
 
 const IMAGE_CONCURRENCY = parseInt(process.env.BULK_IMAGE_CONCURRENCY || '4', 10);
+const URL_CACHE_LIMIT = 2000;
+const uploadedSourceUrlCache = new Map();
+
+const rememberUploadedUrl = (sourceUrl, s3Url) => {
+  if (uploadedSourceUrlCache.size >= URL_CACHE_LIMIT) {
+    const oldestKey = uploadedSourceUrlCache.keys().next().value;
+    if (oldestKey) uploadedSourceUrlCache.delete(oldestKey);
+  }
+  uploadedSourceUrlCache.set(sourceUrl, s3Url);
+};
 
 /** Run async tasks with a concurrency limit */
 const mapWithConcurrency = async (items, limit, fn) => {
@@ -29,7 +39,7 @@ const mapWithConcurrency = async (items, limit, fn) => {
 };
 
 /**
- * Download Drive images in parallel, optimize, upload to S3.
+ * Download Drive images in parallel, optimize to WebP, deduplicate, and upload to S3.
  */
 const processProductImages = async (driveUrls, productSlug) => {
   const safeSlug = String(productSlug || 'product')
@@ -37,14 +47,32 @@ const processProductImages = async (driveUrls, productSlug) => {
     .replace(/[^a-z0-9]+/g, '-')
     .slice(0, 40);
 
-  const imageResults = await mapWithConcurrency(driveUrls, IMAGE_CONCURRENCY, async (driveUrl, j) => {
+  // Remove exact duplicate URLs within the same product row
+  const uniqueUrls = Array.from(
+    new Set((Array.isArray(driveUrls) ? driveUrls : []).map((u) => String(u || '').trim()).filter(Boolean))
+  );
+
+  const imageResults = await mapWithConcurrency(uniqueUrls, IMAGE_CONCURRENCY, async (driveUrl, j) => {
+    // 1. If already hosted in our S3 bucket, skip download & re-upload
+    if (isOwnS3Url(driveUrl)) {
+      console.log(`    ♻️ Image ${j + 1}: Already on S3, skipping re-upload`);
+      return { success: true, url: driveUrl };
+    }
+
+    // 2. If this exact source URL was already processed, reuse cached S3 URL
+    if (uploadedSourceUrlCache.has(driveUrl)) {
+      const cachedUrl = uploadedSourceUrlCache.get(driveUrl);
+      console.log(`    ♻️ Image ${j + 1}: Reused cached S3 URL (duplicate source skipped)`);
+      return { success: true, url: cachedUrl };
+    }
+
     const driveResult = await downloadFromGoogleDrive(driveUrl);
     if (!driveResult.success || !driveResult.buffer) {
       return { success: false, error: `Image ${j + 1}: ${driveResult.error || 'download failed'}` };
     }
 
     const optimized = await optimizeImage(driveResult.buffer);
-    const ext = optimized.contentType.includes('webp') ? 'webp' : 'jpg';
+    const ext = optimized.ext || (optimized.contentType.includes('webp') ? 'webp' : 'jpg');
     const fileName = `${safeSlug}-${Date.now()}-${j}.${ext}`;
     const s3Result = await uploadImageToS3(
       optimized.buffer,
@@ -56,18 +84,23 @@ const processProductImages = async (driveUrls, productSlug) => {
       return { success: false, error: `Image ${j + 1}: ${s3Result.error || 'S3 upload failed'}` };
     }
 
-    if (optimized.optimized) {
+    rememberUploadedUrl(driveUrl, s3Result.url);
+
+    if (s3Result.deduplicated) {
+      console.log(`    ♻️ Image ${j + 1}: Identical image already exists on S3 (duplicate upload skipped)`);
+    } else if (optimized.optimized) {
       const saved = optimized.originalBytes - optimized.outputBytes;
       const pct = optimized.originalBytes
         ? Math.round((saved / optimized.originalBytes) * 100)
         : 0;
-      console.log(`    📷 Image ${j + 1} optimized: ${optimized.originalBytes} → ${optimized.outputBytes} bytes (−${pct}%)`);
+      console.log(`    📷 Image ${j + 1} optimized (WebP): ${optimized.originalBytes} → ${optimized.outputBytes} bytes (−${pct}%)`);
     }
 
     return { success: true, url: s3Result.url };
   });
 
-  const s3ImageUrls = imageResults.filter((r) => r.success).map((r) => r.url);
+  // Also deduplicate final S3 URLs in case two distinct Drive links had identical image bytes
+  const s3ImageUrls = Array.from(new Set(imageResults.filter((r) => r.success).map((r) => r.url)));
   const errors = imageResults.filter((r) => !r.success).map((r) => r.error);
 
   return { s3ImageUrls, errors };

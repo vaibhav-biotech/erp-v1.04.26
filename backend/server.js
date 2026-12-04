@@ -109,27 +109,52 @@ app.use(storeRouter);
 // Pre-flight handler for all routes - use RegExp instead of '*' for Express 5
 app.options(/.*/, cors(corsOptions));
 
-// File upload middleware (memory storage so we can forward buffer to S3)
+// File upload middleware (memory storage so we can optimize & forward buffer to S3)
 const multer = require('multer');
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 }, // 15 MB safety limit
+});
 
-// Upload endpoint used by frontend AddProduct form to upload images to S3
+// Upload endpoint used by frontend forms to optimize, deduplicate, and upload images to S3
 app.post('/api/upload', upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, error: 'No file uploaded' });
 
     const { uploadImageToS3 } = require('./services/s3.service');
-    const fileBuffer = req.file.buffer;
-    const originalName = req.file.originalname || `upload-${Date.now()}`;
-    const contentType = req.file.mimetype || 'image/jpeg';
+    const { optimizeImage, isOptimizableImage } = require('./services/imageOptimize.service');
+
+    let fileBuffer = req.file.buffer;
+    let originalName = req.file.originalname || `upload-${Date.now()}`;
+    let contentType = req.file.mimetype || 'image/jpeg';
     const folder = typeof req.body?.folder === 'string' && req.body.folder.trim()
       ? req.body.folder.trim()
       : 'products';
 
+    let wasOptimized = false;
+    if (isOptimizableImage(contentType)) {
+      const isHeroAsset = /banner|hero|landing/i.test(folder);
+      const optimized = await optimizeImage(fileBuffer, {
+        maxWidth: isHeroAsset ? 1600 : 1000,
+        fallbackContentType: contentType,
+      });
+      fileBuffer = optimized.buffer;
+      contentType = optimized.contentType;
+      wasOptimized = optimized.optimized;
+      if (optimized.optimized) {
+        originalName = originalName.replace(/\.[^/.]+$/, '') + `.${optimized.ext}`;
+      }
+    }
+
     const result = await uploadImageToS3(fileBuffer, originalName, contentType, folder);
     if (!result.success) return res.status(500).json({ success: false, error: result.error });
 
-    return res.status(200).json({ success: true, url: result.url });
+    return res.status(200).json({
+      success: true,
+      url: result.url,
+      deduplicated: Boolean(result.deduplicated),
+      optimized: wasOptimized,
+    });
   } catch (error) {
     console.error('Upload error:', error);
     return res.status(500).json({ success: false, error: error.message || 'Upload failed' });
