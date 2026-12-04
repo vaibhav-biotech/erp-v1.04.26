@@ -5,13 +5,20 @@ import { io, Socket } from 'socket.io-client';
 import { useAuth } from './AuthContext';
 import { getApiBaseUrl, buildApiUrl, getApiHeaders } from '@/lib/storeConfig';
 
+export interface ChatAttachment {
+  url?: string;
+  name?: string;
+  type?: string;
+  [key: string]: unknown;
+}
+
 export interface ChatMessage {
   _id: string;
   conversationId: string;
   senderId: string;
   senderModel: string;
   content: string;
-  attachments?: any[];
+  attachments?: ChatAttachment[];
   isReadBy: string[];
   createdAt: string;
 }
@@ -41,7 +48,7 @@ interface ChatContextType {
   unreadTotal: number;
   openChat: (contact: ChatContact) => void;
   closeChat: (userId: string) => void;
-  sendMessage: (contact: ChatContact, content: string, attachments?: any[], conversationId?: string) => Promise<ChatMessage>;
+  sendMessage: (contact: ChatContact, content: string, attachments?: ChatAttachment[], conversationId?: string) => Promise<ChatMessage>;
   markAsRead: (conversationId: string, messageIds: string[]) => void;
   fetchHistory: (conversationId: string) => Promise<ChatMessage[]>;
   searchContacts: (query: string) => Promise<ChatContact[]>;
@@ -66,16 +73,12 @@ export const ChatProvider = ({ children }: { children: ReactNode }) => {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<string[]>([]);
   const [activeChats, setActiveChats] = useState<ChatContact[]>([]);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversations] = useState<Conversation[]>([]);
   const [unreadTotal, setUnreadTotal] = useState(0);
 
   // Initialize socket
   useEffect(() => {
     if (!admin?._id) {
-      if (socket) {
-        socket.disconnect();
-        setSocket(null);
-      }
       return;
     }
 
@@ -115,6 +118,7 @@ export const ChatProvider = ({ children }: { children: ReactNode }) => {
 
     return () => {
       socketInstance.disconnect();
+      setSocket(null);
     };
   }, [admin?._id]);
 
@@ -139,15 +143,16 @@ export const ChatProvider = ({ children }: { children: ReactNode }) => {
     setActiveChats(prev => prev.filter(c => c._id !== userId));
   }, []);
 
-  const sendMessage = useCallback((contact: ChatContact, content: string, attachments?: any[], conversationId?: string): Promise<ChatMessage> => {
+  const sendMessage = useCallback((contact: ChatContact, content: string, attachments?: ChatAttachment[], conversationId?: string): Promise<ChatMessage> => {
     return new Promise((resolve, reject) => {
       if (!socket || !admin?._id) return reject('Socket not connected');
       
+      const adminWithName = admin as typeof admin & { name?: string };
       const payload = {
         conversationId,
         senderId: admin._id,
         senderModel: (admin.role === 'super_admin' || admin.role === 'inventory_admin' || admin.role === 'accountant') ? 'Admin' : 'StaffMember',
-        senderName: (admin as any).name || (admin.firstName ? `${admin.firstName} ${admin.lastName || ''}`.trim() : 'Unknown User'),
+        senderName: adminWithName.name || (admin.firstName ? `${admin.firstName} ${admin.lastName || ''}`.trim() : 'Unknown User'),
         receiverId: contact._id,
         receiverModel: contact.userModel || 'StaffMember',
         receiverName: contact.name,
@@ -155,11 +160,11 @@ export const ChatProvider = ({ children }: { children: ReactNode }) => {
         attachments
       };
       
-      socket.emit('send_message', payload, (res: any) => {
-        if (res.success) {
+      socket.emit('send_message', payload, (res: { success?: boolean; message?: ChatMessage; error?: string }) => {
+        if (res.success && res.message) {
           resolve(res.message);
         } else {
-          reject(res.error);
+          reject(res.error || 'Failed to send message');
         }
       });
     });
@@ -189,7 +194,7 @@ export const ChatProvider = ({ children }: { children: ReactNode }) => {
          headers: getApiHeaders(adminToken || undefined)
        });
        const data = await res.json();
-       return data.success ? data.data.filter((c: any) => c._id !== admin?._id) : [];
+       return data.success ? data.data.filter((c: ChatContact) => c._id !== admin?._id) : [];
      } catch {
        return [];
      }

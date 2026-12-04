@@ -114,7 +114,7 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
   };
 
   // Helper to extract column value case-insensitively
-  const getColVal = (row: Record<string, any>, ...keys: string[]): any => {
+  const getColVal = (row: Record<string, unknown>, ...keys: string[]): unknown => {
     for (const key of keys) {
       if (row[key] !== undefined && row[key] !== null) return row[key];
       const match = Object.keys(row).find(
@@ -141,7 +141,7 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
       }
 
       const worksheet = workbook.Sheets[sheetName];
-      const rawData = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, { defval: '', raw: false });
+      const rawData = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, { defval: '', raw: false });
 
       if (!rawData || rawData.length === 0) {
         throw new Error('The uploaded sheet is empty or contains no valid rows');
@@ -202,9 +202,10 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
       }
 
       setParsedRows(rows);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to parse file:', err);
-      setError(err.message || 'Failed to read file. Please verify it is a valid Excel or CSV file.');
+      const message = err instanceof Error ? err.message : 'Failed to read file. Please verify it is a valid Excel or CSV file.';
+      setError(message);
       setParsedRows([]);
     }
   };
@@ -286,9 +287,15 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
           });
 
           const rawText = await response.text();
-          let data: any = null;
+          type BatchApiResponse = {
+            success?: boolean;
+            error?: string;
+            updated?: UpdatedProduct[];
+            unmatched?: UnmatchedProduct[];
+          };
+          let data: BatchApiResponse | null = null;
           try {
-            data = rawText ? JSON.parse(rawText) : null;
+            data = rawText ? (JSON.parse(rawText) as BatchApiResponse) : null;
           } catch {
             data = null;
           }
@@ -331,11 +338,12 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
               });
             });
           }
-        } catch (batchErr: any) {
-          if (batchErr?.message?.includes('Authentication failed')) {
+        } catch (batchErr: unknown) {
+          const errMessage = batchErr instanceof Error ? batchErr.message : '';
+          if (errMessage.includes('Authentication failed')) {
             throw batchErr;
           }
-          const reason = batchErr?.message || 'Network error while processing batch';
+          const reason = errMessage || 'Network error while processing batch';
           batch.forEach((row, idx) => {
             allUnmatched.push({
               row: start + idx + 1,
@@ -369,9 +377,10 @@ export default function BulkImageUpdateModal({ isOpen, onClose, onUploadComplete
       if (onUploadComplete && allUpdated.length > 0) {
         onUploadComplete();
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Bulk Image Update Error:', err);
-      setError(err.message || 'An unexpected error occurred while updating images');
+      const message = err instanceof Error ? err.message : 'An unexpected error occurred while updating images';
+      setError(message);
     } finally {
       setIsProcessing(false);
       setIsStopping(false);
