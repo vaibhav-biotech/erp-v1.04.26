@@ -4,6 +4,8 @@ const {
   getAllProducts,
   getProductById,
   updateProduct,
+  updateProductStatus,
+  bulkUpdateProductStatus,
   deleteProduct,
   bulkDeleteProducts,
   searchProducts
@@ -15,6 +17,44 @@ const Admin = require('../models/Admin');
 const jwt = require('jsonwebtoken');
 
 const router = express.Router();
+
+const requireProductAdminAuth = async (req, res, next) => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    return res.status(500).json({ success: false, error: 'Server authentication is not configured' });
+  }
+  const authHeader = req.headers.authorization;
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  if (!token) {
+    return res.status(401).json({ success: false, error: 'Admin authentication required' });
+  }
+  try {
+    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
+    if (decoded.type === 'customer' || !decoded.role) {
+      return res.status(403).json({ success: false, error: 'Admin access required' });
+    }
+    req.adminUser = {
+      id: decoded.id || null,
+      role: decoded.role,
+      storeName: decoded.role === 'store_admin' && decoded.storeName ? decoded.storeName : null,
+      email: decoded.email || null,
+    };
+    if (req.adminUser.storeName) {
+      req.storeName = req.adminUser.storeName;
+    }
+    if (!req.adminUser.email && req.adminUser.id) {
+      try {
+        const adminObj = await Admin.findById(req.adminUser.id).select('email').lean();
+        if (adminObj?.email) req.adminUser.email = adminObj.email;
+      } catch {
+        // Non-fatal: email is only used for audit logging
+      }
+    }
+    return next();
+  } catch {
+    return res.status(401).json({ success: false, error: 'Invalid or expired admin token' });
+  }
+};
 
 /**
  * POST /api/products/migrate
@@ -287,6 +327,52 @@ router.get('/search', async (req, res) => {
 });
 
 /**
+ * POST /api/products/bulk-status
+ * Bulk toggle Active/Inactive for selected product IDs OR all matching products across pages
+ */
+router.post('/bulk-status', requireProductAdminAuth, async (req, res) => {
+  try {
+    const { productIds, applyToAll = false, filters = {}, status } = req.body || {};
+
+    if (!applyToAll && (!Array.isArray(productIds) || productIds.length === 0)) {
+      return res.status(400).json({ success: false, error: 'productIds array or applyToAll=true is required' });
+    }
+
+    const scopedStoreName = req.adminUser.storeName || req.storeName || null;
+    const result = await bulkUpdateProductStatus({
+      productIds,
+      applyToAll: Boolean(applyToAll),
+      filters,
+      status,
+      storeName: scopedStoreName,
+    });
+
+    if (!result.success) {
+      return res.status(400).json(result);
+    }
+
+    if (result.matchedCount > 0) {
+      try {
+        await ActivityLog.create({
+          adminId: req.adminUser.id,
+          adminEmail: req.adminUser.email || 'Unknown',
+          role: req.adminUser.role,
+          action: 'BULK_UPDATE_PRODUCT_STATUS',
+          details: `Bulk updated ${result.matchedCount} product(s) to ${result.status}${applyToAll ? ' (all matching products)' : ''}.`,
+        });
+      } catch (logErr) {
+        console.error('Failed to log bulk product status update:', logErr);
+      }
+    }
+
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error('Bulk Status Update Error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to bulk update product status' });
+  }
+});
+
+/**
  * GET /api/products/:id
  * Get product by ID
  */
@@ -309,6 +395,45 @@ router.get('/:id', async (req, res) => {
       success: false,
       error: error.message || 'Failed to fetch product'
     });
+  }
+});
+
+/**
+ * PATCH /api/products/:id/status
+ * One-click individual Active/Inactive product status toggle
+ */
+router.patch('/:id/status', requireProductAdminAuth, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body || {};
+    const scopedStoreName = req.adminUser.storeName || req.storeName || null;
+
+    const result = await updateProductStatus(id, status, scopedStoreName);
+    if (!result.success) {
+      const code = result.error === 'Product not found' ? 404 : 400;
+      return res.status(code).json(result);
+    }
+
+    try {
+      await ActivityLog.create({
+        adminId: req.adminUser.id,
+        adminEmail: req.adminUser.email || 'Unknown',
+        role: req.adminUser.role,
+        action: 'UPDATE_PRODUCT_STATUS',
+        details: `Set ${result.data.name} status to ${result.data.status}.`,
+      });
+    } catch (logErr) {
+      console.error('Failed to log product status update:', logErr);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Product marked as ${result.data.status}`,
+      data: result.data,
+    });
+  } catch (error) {
+    console.error('Product Status Toggle Error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to update product status' });
   }
 });
 

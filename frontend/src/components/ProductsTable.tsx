@@ -11,10 +11,12 @@ import {
   FiChevronDown,
   FiSearch,
   FiFilter,
-  FiMoreVertical,
   FiLayers,
   FiList,
-  FiBox
+  FiBox,
+  FiCheckCircle,
+  FiSlash,
+  FiX
 } from 'react-icons/fi';
 
 interface Product {
@@ -135,9 +137,34 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
     productCount: 4,
   });
   const [updatingTopPickId, setUpdatingTopPickId] = useState<string | null>(null);
+  const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<string, boolean>>({});
+  const [isBulkUpdatingStatus, setIsBulkUpdatingStatus] = useState(false);
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [selectAllMatching, setSelectAllMatching] = useState(false);
+  const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [initialized, setInitialized] = useState(false);
   const [skipInitialFetch, setSkipInitialFetch] = useState(false);
+
+  const showBanner = (type: 'success' | 'error', text: string) => {
+    setStatusBanner({ type, text });
+  };
+
+  useEffect(() => {
+    if (!statusBanner) return;
+    const timer = setTimeout(() => setStatusBanner(null), 4500);
+    return () => clearTimeout(timer);
+  }, [statusBanner]);
+
+  const clearSelection = () => {
+    setSelectedProductIds([]);
+    setSelectAllMatching(false);
+  };
+
+  const clearTableCache = () => {
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem(cacheKey);
+    }
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -192,6 +219,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
       return;
     }
 
+    clearSelection();
     fetchProducts();
   }, [skipInitialFetch, pagination.currentPage, pagination.pageSize, filterStatus, filterStockStatus, categoryId, categoryName, searchQuery]);
 
@@ -368,8 +396,140 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
     }
   };
 
+  const handleToggleProductStatus = async (product: Product) => {
+    if (updatingStatusIds[product._id] || isBulkUpdatingStatus) return;
+
+    const previousStatus = product.status;
+    const nextStatus: 'active' | 'inactive' = product.status === 'active' ? 'inactive' : 'active';
+
+    setUpdatingStatusIds((prev) => ({ ...prev, [product._id]: true }));
+    setProducts((prev) =>
+      prev.map((item) =>
+        item._id === product._id ? { ...item, status: nextStatus } : item
+      )
+    );
+
+    try {
+      const adminToken = typeof window !== 'undefined' ? localStorage.getItem('adminToken') || undefined : undefined;
+      const response = await fetchWithStore(`/api/products/${product._id}/status`, {
+        method: 'PATCH',
+        token: adminToken,
+        body: JSON.stringify({ status: nextStatus }),
+      });
+
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload?.error || payload?.message || 'Failed to update product status');
+      }
+
+      clearTableCache();
+
+      if (filterStatus !== 'all' && filterStatus !== nextStatus) {
+        setProducts((prev) => prev.filter((item) => item._id !== product._id));
+        setSelectedProductIds((prev) => prev.filter((id) => id !== product._id));
+        setPagination((prev) => {
+          const nextTotal = Math.max(0, prev.total - 1);
+          return {
+            ...prev,
+            total: nextTotal,
+            totalPages: Math.max(1, Math.ceil(nextTotal / prev.pageSize)),
+          };
+        });
+      }
+
+      showBanner(
+        'success',
+        `"${product.name}" marked as ${nextStatus === 'active' ? 'Active' : 'Inactive'}.`
+      );
+      if (onRefresh) onRefresh();
+    } catch (error) {
+      setProducts((prev) =>
+        prev.map((item) =>
+          item._id === product._id ? { ...item, status: previousStatus } : item
+        )
+      );
+      showBanner(
+        'error',
+        error instanceof Error ? error.message : 'Failed to update product status'
+      );
+    } finally {
+      setUpdatingStatusIds((prev) => {
+        const next = { ...prev };
+        delete next[product._id];
+        return next;
+      });
+    }
+  };
+
+  const handleBulkStatusUpdate = async (targetStatus: 'active' | 'inactive') => {
+    if (isBulkUpdatingStatus) return;
+    if (!selectAllMatching && selectedProductIds.length === 0) return;
+
+    setIsBulkUpdatingStatus(true);
+    try {
+      const adminToken = typeof window !== 'undefined' ? localStorage.getItem('adminToken') || undefined : undefined;
+
+      const normalizedCategoryName =
+        categoryName && categoryName !== 'null' && categoryName !== 'undefined'
+          ? categoryName.trim()
+          : '';
+      const normalizedCategoryId =
+        categoryId && categoryId !== 'null' && categoryId !== 'undefined'
+          ? categoryId
+          : '';
+
+      const requestBody = selectAllMatching
+        ? {
+            applyToAll: true,
+            status: targetStatus,
+            filters: {
+              category: normalizedCategoryId || undefined,
+              categoryName: normalizedCategoryName || undefined,
+              status: filterStatus !== 'all' ? filterStatus : undefined,
+              stockStatus: filterStockStatus !== 'all' ? filterStockStatus : undefined,
+              search: searchQuery.trim() || undefined,
+            },
+          }
+        : {
+            applyToAll: false,
+            productIds: selectedProductIds,
+            status: targetStatus,
+          };
+
+      const response = await fetchWithStore('/api/products/bulk-status', {
+        method: 'POST',
+        token: adminToken,
+        body: JSON.stringify(requestBody),
+      });
+
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload?.error || payload?.message || 'Bulk status update failed');
+      }
+
+      clearTableCache();
+      clearSelection();
+
+      const updatedCount = Number(payload.matchedCount ?? (selectAllMatching ? pagination.total : selectedProductIds.length));
+      showBanner(
+        'success',
+        `Marked ${updatedCount} product${updatedCount === 1 ? '' : 's'} as ${targetStatus === 'active' ? 'Active' : 'Inactive'}.`
+      );
+
+      await fetchProducts();
+      if (onRefresh) onRefresh();
+    } catch (error) {
+      showBanner(
+        'error',
+        error instanceof Error ? error.message : 'Failed to bulk update product status'
+      );
+    } finally {
+      setIsBulkUpdatingStatus(false);
+    }
+  };
+
   const handleBulkDelete = async () => {
-    if (selectedProductIds.length === 0) return;
+    if (selectAllMatching || selectedProductIds.length === 0) return;
     if (!window.confirm(`WARNING: Are you sure you want to permanently delete these ${selectedProductIds.length} products? This cannot be undone.`)) return;
 
     try {
@@ -382,12 +542,14 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
 
       if (!response.ok) throw new Error('Bulk delete failed');
 
+      clearTableCache();
       setProducts(products.filter(p => !selectedProductIds.includes(p._id)));
-      setSelectedProductIds([]);
+      clearSelection();
+      showBanner('success', 'Selected products deleted.');
       if (onRefresh) onRefresh();
     } catch (error) {
       console.error('Error bulk deleting products:', error);
-      alert('Failed to bulk delete products');
+      showBanner('error', 'Failed to bulk delete products');
     }
   };
 
@@ -425,14 +587,28 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
     }
   };
 
-  const renderProductRow = (product: Product) => (
-    <tr key={product._id} className={`border-b border-gray-200 transition ${selectedProductIds.includes(product._id) ? 'bg-green-50' : 'hover:bg-gray-50'}`}>
+  const renderProductRow = (product: Product) => {
+    const isRowSelected = selectAllMatching || selectedProductIds.includes(product._id);
+    const isActive = product.status === 'active';
+    const isRowUpdating = Boolean(updatingStatusIds[product._id]);
+
+    return (
+    <tr key={product._id} className={`border-b border-gray-200 transition ${isRowSelected ? 'bg-green-50' : 'hover:bg-gray-50'}`}>
       <td className="px-6 py-4">
         <input
           type="checkbox"
           className="rounded border-gray-300 text-green-600 focus:ring-green-500 cursor-pointer w-4 h-4"
-          checked={selectedProductIds.includes(product._id)}
+          checked={isRowSelected}
           onChange={(e) => {
+            if (selectAllMatching) {
+              setSelectAllMatching(false);
+              setSelectedProductIds(
+                e.target.checked
+                  ? sortedProducts.map((p) => p._id)
+                  : sortedProducts.map((p) => p._id).filter((id) => id !== product._id)
+              );
+              return;
+            }
             setSelectedProductIds(prev =>
               e.target.checked
                 ? [...prev, product._id]
@@ -474,9 +650,31 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
         <span className="text-gray-600 ml-1">({product.reviews})</span>
       </td>
       <td className="px-6 py-4">
-        <span className={`inline-block px-3 py-1 rounded-full text-xs font-semibold ${getStatusColor(product.status)}`}>
-          {product.status}
-        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isActive}
+          aria-label={`Set ${product.name} ${isActive ? 'inactive' : 'active'}`}
+          disabled={isRowUpdating || isBulkUpdatingStatus}
+          onClick={() => handleToggleProductStatus(product)}
+          title={isActive ? 'Click to mark Inactive' : 'Click to mark Active'}
+          className="inline-flex items-center gap-2.5 group focus:outline-none disabled:opacity-60 cursor-pointer"
+        >
+          <span
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ${
+              isActive ? 'bg-green-600' : 'bg-gray-300'
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                isActive ? 'translate-x-[18px]' : 'translate-x-1'
+              }`}
+            />
+          </span>
+          <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize ${getStatusColor(product.status)}`}>
+            {isRowUpdating ? 'Saving...' : product.status}
+          </span>
+        </button>
       </td>
       <td className="px-6 py-4">
         <button
@@ -520,24 +718,113 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
         </div>
       </td>
     </tr>
-  );
+    );
+  };
+
+  const selectedCount = selectAllMatching ? pagination.total : selectedProductIds.length;
+  const allOnPageSelected = sortedProducts.length > 0 && (selectAllMatching || selectedProductIds.length === sortedProducts.length);
 
   return (
     <div className="bg-white rounded-lg shadow-lg overflow-hidden">
       {/* Header with Search & Filter */}
       <div className="p-6 border-b border-gray-200">
-        
-        {selectedProductIds.length > 0 && (
-          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center justify-between">
-            <span className="text-red-700 font-medium">
-              {selectedProductIds.length} products selected
-            </span>
+        {statusBanner && (
+          <div
+            className={`mb-4 px-4 py-3 rounded-lg border text-sm font-medium flex items-center justify-between ${
+              statusBanner.type === 'success'
+                ? 'bg-green-50 border-green-200 text-green-800'
+                : 'bg-red-50 border-red-200 text-red-800'
+            }`}
+          >
+            <span>{statusBanner.text}</span>
             <button
-              onClick={handleBulkDelete}
-              className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition font-medium flex items-center gap-2"
+              type="button"
+              onClick={() => setStatusBanner(null)}
+              className="ml-3 opacity-70 hover:opacity-100"
+              aria-label="Dismiss notification"
             >
-              <FiTrash2 size={16} /> Delete Selected
+              <FiX size={16} />
             </button>
+          </div>
+        )}
+
+        {selectedCount > 0 && (
+          <div className="mb-4 p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-lg flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span className="text-emerald-950 font-semibold">
+                {selectAllMatching
+                  ? `All ${pagination.total} matching products selected`
+                  : `${selectedProductIds.length} of ${pagination.total} product${pagination.total === 1 ? '' : 's'} selected`}
+              </span>
+
+              {!selectAllMatching && pagination.total > sortedProducts.length && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedProductIds(sortedProducts.map((p) => p._id));
+                    setSelectAllMatching(true);
+                  }}
+                  className="text-emerald-700 hover:text-emerald-900 font-semibold underline underline-offset-2"
+                >
+                  Select all {pagination.total} products
+                </button>
+              )}
+
+              {selectAllMatching && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectAllMatching(false);
+                    setSelectedProductIds(sortedProducts.map((p) => p._id));
+                  }}
+                  className="text-emerald-700 hover:text-emerald-900 font-medium underline underline-offset-2"
+                >
+                  Select only {sortedProducts.length} on this page
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="text-gray-600 hover:text-gray-900 text-xs font-medium underline underline-offset-2"
+              >
+                Clear
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isBulkUpdatingStatus}
+                onClick={() => handleBulkStatusUpdate('active')}
+                className="px-3.5 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition text-sm font-medium flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <FiCheckCircle size={15} />
+                {isBulkUpdatingStatus ? 'Updating...' : 'Mark Active'}
+              </button>
+              <button
+                type="button"
+                disabled={isBulkUpdatingStatus}
+                onClick={() => handleBulkStatusUpdate('inactive')}
+                className="px-3.5 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-900 transition text-sm font-medium flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <FiSlash size={15} />
+                {isBulkUpdatingStatus ? 'Updating...' : 'Mark Inactive'}
+              </button>
+              <button
+                type="button"
+                disabled={selectAllMatching || isBulkUpdatingStatus}
+                onClick={handleBulkDelete}
+                title={
+                  selectAllMatching
+                    ? 'Bulk delete is limited to page-selected rows for safety'
+                    : 'Delete selected products'
+                }
+                className="px-3.5 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition text-sm font-medium flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <FiTrash2 size={15} /> Delete Selected
+              </button>
+            </div>
           </div>
         )}
 
@@ -588,6 +875,23 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                 <option value="low_stock">Low Stock</option>
                 <option value="out_of_stock">Out of Stock</option>
               </select>
+
+              <div className="w-px h-5 bg-gray-300 mx-1"></div>
+
+              <select
+                aria-label="Products per page"
+                value={pagination.pageSize}
+                onChange={(e) => {
+                  setPagination(prev => ({ ...prev, pageSize: Number(e.target.value), currentPage: 1 }));
+                }}
+                className="bg-transparent border-none text-sm focus:ring-0 py-1 cursor-pointer text-gray-700"
+              >
+                <option value={10}>10 / page</option>
+                <option value={25}>25 / page</option>
+                <option value={50}>50 / page</option>
+                <option value={100}>100 / page</option>
+                <option value={200}>200 / page</option>
+              </select>
             </div>
 
             <button
@@ -619,10 +923,15 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
               <th className="px-6 py-3 text-left">
                 <input
                   type="checkbox"
+                  aria-label="Select all products on this page"
                   className="rounded border-gray-300 text-green-600 focus:ring-green-500 cursor-pointer w-4 h-4"
-                  checked={sortedProducts.length > 0 && selectedProductIds.length === sortedProducts.length}
+                  checked={allOnPageSelected}
                   onChange={(e) => {
-                    setSelectedProductIds(e.target.checked ? sortedProducts.map(p => p._id) : []);
+                    if (e.target.checked) {
+                      setSelectedProductIds(sortedProducts.map(p => p._id));
+                    } else {
+                      clearSelection();
+                    }
                   }}
                 />
               </th>
@@ -676,7 +985,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={10} className="px-6 py-12 text-center">
+                <td colSpan={11} className="px-6 py-12 text-center">
                   <div className="flex justify-center items-center gap-3 text-gray-500">
                     <div className="w-5 h-5 border-2 border-green-500 border-t-transparent rounded-full animate-spin"></div>
                     Loading products...
@@ -685,7 +994,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
               </tr>
             ) : sortedProducts.length === 0 ? (
               <tr>
-                <td colSpan={10} className="px-6 py-12 text-center text-gray-500 bg-gray-50">
+                <td colSpan={11} className="px-6 py-12 text-center text-gray-500 bg-gray-50">
                   <FiBox size={32} className="mx-auto mb-3 text-gray-400" />
                   <p className="text-base font-medium">No products found</p>
                   <p className="text-sm mt-1">Try adjusting your search or filters.</p>
@@ -702,7 +1011,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
               ).map(([category, catProducts]) => (
                 <React.Fragment key={category}>
                   <tr className="bg-gray-100 border-b border-gray-200">
-                    <td colSpan={10} className="px-6 py-3">
+                    <td colSpan={11} className="px-6 py-3">
                       <div className="flex items-center gap-2">
                         <FiLayers className="text-gray-500" />
                         <span className="font-semibold text-gray-800 text-sm">{category}</span>
@@ -739,6 +1048,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
               <option value={25}>25</option>
               <option value={50}>50</option>
               <option value={100}>100</option>
+              <option value={200}>200</option>
             </select>
           </div>
         </div>

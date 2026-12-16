@@ -449,105 +449,112 @@ const processBulkUpload = async (products, options = {}) => {
   return summary;
 };
 
+const ALLOWED_PRODUCT_STATUSES = ['active', 'inactive'];
+
+const buildProductFilterQuery = async (filters = {}) => {
+  const mongoose = require('mongoose');
+  const escapeRegexStr = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const andConditions = [];
+
+  if (filters?.storeName) {
+    const storeAliases = buildStoreNameAliases(filters.storeName);
+    andConditions.push({
+      $or: [
+        { storeName: { $in: storeAliases } },
+        { storeName: { $exists: false } },
+        { storeName: null },
+        { storeName: '' },
+      ],
+    });
+  }
+
+  if (filters?.category) {
+    const rawCat = String(filters.category).trim();
+    const catOr = [{ category: rawCat }];
+
+    let catDoc = null;
+    if (mongoose.Types.ObjectId.isValid(rawCat)) {
+      catDoc = await Category.findById(rawCat).lean();
+    }
+    if (!catDoc) {
+      catDoc = await Category.findOne({
+        $or: [
+          { name: new RegExp(`^${escapeRegexStr(rawCat)}$`, 'i') },
+          { slug: new RegExp(`^${escapeRegexStr(rawCat)}$`, 'i') },
+        ],
+      }).lean();
+    }
+
+    if (catDoc) {
+      const catIdStr = catDoc._id.toString();
+      if (catIdStr !== rawCat) {
+        catOr.push({ category: catIdStr });
+      }
+      if (catDoc.name) {
+        const nameRegex = new RegExp(`^${escapeRegexStr(catDoc.name)}$`, 'i');
+        catOr.push({ categoryName: nameRegex }, { category: nameRegex });
+      }
+    } else {
+      const rawRegex = new RegExp(`^${escapeRegexStr(rawCat)}$`, 'i');
+      catOr.push({ categoryName: rawRegex });
+    }
+
+    andConditions.push({ $or: catOr });
+  }
+
+  if (filters?.categoryName) {
+    const regex = new RegExp(`^${escapeRegexStr(filters.categoryName)}$`, 'i');
+    andConditions.push({ $or: [{ categoryName: regex }, { category: regex }] });
+  }
+
+  if (filters?.search) {
+    const searchRegex = new RegExp(escapeRegexStr(filters.search), 'i');
+    andConditions.push({
+      $or: [
+        { name: { $regex: searchRegex } },
+        { sku: { $regex: searchRegex } },
+        { categoryName: { $regex: searchRegex } },
+        { tags: { $regex: searchRegex } },
+      ],
+    });
+  }
+
+  if (filters?.status && filters.status !== 'all') {
+    if (filters.status === 'active') {
+      // Treat legacy products without an explicit status field as active while hiding draft/inactive
+      andConditions.push({
+        $or: [
+          { status: 'active' },
+          { status: { $exists: false } },
+          { status: null },
+          { status: '' },
+        ],
+      });
+    } else {
+      andConditions.push({ status: filters.status });
+    }
+  }
+
+  if (filters?.stockStatus && filters.stockStatus !== 'all') {
+    const normalizedStockStatus = String(filters.stockStatus).replace(/_/g, '-');
+    if (normalizedStockStatus === 'in-stock') {
+      andConditions.push({ stock: { $gt: 0 } });
+    } else if (normalizedStockStatus === 'low-stock') {
+      andConditions.push({ stock: { $gt: 0, $lt: 100 } });
+    } else if (normalizedStockStatus === 'out-of-stock') {
+      andConditions.push({ stock: 0 });
+    }
+  }
+
+  return andConditions.length > 0 ? { $and: andConditions } : {};
+};
+
 /**
  * Get all products
  */
 const getAllProducts = async (filters) => {
   try {
-    const mongoose = require('mongoose');
-    const escapeRegexStr = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const andConditions = [];
-
-    if (filters?.storeName) {
-      const storeAliases = buildStoreNameAliases(filters.storeName);
-      andConditions.push({
-        $or: [
-          { storeName: { $in: storeAliases } },
-          { storeName: { $exists: false } },
-          { storeName: null },
-          { storeName: '' },
-        ],
-      });
-    }
-
-    if (filters?.category) {
-      const rawCat = String(filters.category).trim();
-      const catOr = [{ category: rawCat }];
-
-      let catDoc = null;
-      if (mongoose.Types.ObjectId.isValid(rawCat)) {
-        catDoc = await Category.findById(rawCat).lean();
-      }
-      if (!catDoc) {
-        catDoc = await Category.findOne({
-          $or: [
-            { name: new RegExp(`^${escapeRegexStr(rawCat)}$`, 'i') },
-            { slug: new RegExp(`^${escapeRegexStr(rawCat)}$`, 'i') },
-          ],
-        }).lean();
-      }
-
-      if (catDoc) {
-        const catIdStr = catDoc._id.toString();
-        if (catIdStr !== rawCat) {
-          catOr.push({ category: catIdStr });
-        }
-        if (catDoc.name) {
-          const nameRegex = new RegExp(`^${escapeRegexStr(catDoc.name)}$`, 'i');
-          catOr.push({ categoryName: nameRegex }, { category: nameRegex });
-        }
-      } else {
-        const rawRegex = new RegExp(`^${escapeRegexStr(rawCat)}$`, 'i');
-        catOr.push({ categoryName: rawRegex });
-      }
-
-      andConditions.push({ $or: catOr });
-    }
-
-    if (filters?.categoryName) {
-      const regex = new RegExp(`^${escapeRegexStr(filters.categoryName)}$`, 'i');
-      andConditions.push({ $or: [{ categoryName: regex }, { category: regex }] });
-    }
-
-    if (filters?.search) {
-      const searchRegex = new RegExp(escapeRegexStr(filters.search), 'i');
-      andConditions.push({
-        $or: [
-          { name: { $regex: searchRegex } },
-          { sku: { $regex: searchRegex } },
-          { categoryName: { $regex: searchRegex } },
-          { tags: { $regex: searchRegex } },
-        ],
-      });
-    }
-
-    if (filters?.status) {
-      if (filters.status === 'active') {
-        // Treat legacy products without an explicit status field as active while hiding draft/inactive
-        andConditions.push({
-          $or: [
-            { status: 'active' },
-            { status: { $exists: false } },
-            { status: null },
-            { status: '' },
-          ],
-        });
-      } else {
-        andConditions.push({ status: filters.status });
-      }
-    }
-
-    if (filters?.stockStatus) {
-      if (filters.stockStatus === 'in-stock') {
-        andConditions.push({ stock: { $gt: 0 } });
-      } else if (filters.stockStatus === 'low-stock') {
-        andConditions.push({ stock: { $gt: 0, $lt: 100 } });
-      } else if (filters.stockStatus === 'out-of-stock') {
-        andConditions.push({ stock: 0 });
-      }
-    }
-
-    const query = andConditions.length > 0 ? { $and: andConditions } : {};
+    const query = await buildProductFilterQuery(filters);
 
     const limit = filters?.limit || 50;
     const skip = filters?.skip || 0;
@@ -979,11 +986,126 @@ const bulkUpdateProductImagesByMatch = async (items) => {
   };
 };
 
+/**
+ * Atomically update status for a single product without rewriting prices/variants.
+ */
+const updateProductStatus = async (productId, status, storeName = null) => {
+  try {
+    const mongoose = require('mongoose');
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return { success: false, error: 'Invalid product ID' };
+    }
+
+    const normalizedStatus = String(status || '').toLowerCase().trim();
+    if (!ALLOWED_PRODUCT_STATUSES.includes(normalizedStatus)) {
+      return {
+        success: false,
+        error: `Invalid status. Allowed values: ${ALLOWED_PRODUCT_STATUSES.join(', ')}`,
+      };
+    }
+
+    const filter = { _id: new mongoose.Types.ObjectId(productId) };
+    if (storeName) {
+      const storeAliases = buildStoreNameAliases(storeName);
+      filter.$or = [
+        { storeName: { $in: storeAliases } },
+        { storeName: { $exists: false } },
+        { storeName: null },
+        { storeName: '' },
+      ];
+    }
+
+    const product = await Product.findOneAndUpdate(
+      filter,
+      { $set: { status: normalizedStatus, updatedAt: new Date() } },
+      { new: true }
+    );
+
+    if (!product) {
+      return { success: false, error: 'Product not found' };
+    }
+
+    return { success: true, data: product };
+  } catch (error) {
+    return { success: false, error: error.message || 'Failed to update product status' };
+  }
+};
+
+/**
+ * Atomically update status for selected product IDs OR all products matching current filters.
+ */
+const bulkUpdateProductStatus = async ({ productIds, applyToAll = false, filters = {}, status, storeName = null }) => {
+  try {
+    const mongoose = require('mongoose');
+    const normalizedStatus = String(status || '').toLowerCase().trim();
+    if (!ALLOWED_PRODUCT_STATUSES.includes(normalizedStatus)) {
+      return {
+        success: false,
+        error: `Invalid status. Allowed values: ${ALLOWED_PRODUCT_STATUSES.join(', ')}`,
+      };
+    }
+
+    let query;
+    if (applyToAll) {
+      query = await buildProductFilterQuery({
+        ...filters,
+        storeName: storeName || filters?.storeName,
+      });
+    } else {
+      if (!Array.isArray(productIds) || productIds.length === 0) {
+        return { success: false, error: 'productIds array is required' };
+      }
+
+      const validIds = Array.from(
+        new Set(
+          productIds
+            .map((id) => String(id || '').trim())
+            .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        )
+      ).map((id) => new mongoose.Types.ObjectId(id));
+
+      if (validIds.length === 0) {
+        return { success: false, error: 'No valid product IDs provided' };
+      }
+
+      const andConditions = [{ _id: { $in: validIds } }];
+      if (storeName) {
+        const storeAliases = buildStoreNameAliases(storeName);
+        andConditions.push({
+          $or: [
+            { storeName: { $in: storeAliases } },
+            { storeName: { $exists: false } },
+            { storeName: null },
+            { storeName: '' },
+          ],
+        });
+      }
+      query = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
+    }
+
+    const updateResult = await Product.updateMany(query, {
+      $set: { status: normalizedStatus, updatedAt: new Date() },
+    });
+
+    return {
+      success: true,
+      status: normalizedStatus,
+      matchedCount: updateResult.matchedCount || 0,
+      modifiedCount: updateResult.modifiedCount || 0,
+      message: `Updated ${updateResult.matchedCount || 0} product(s) to ${normalizedStatus}`,
+    };
+  } catch (error) {
+    return { success: false, error: error.message || 'Failed to bulk update product status' };
+  }
+};
+
 module.exports = {
   processBulkUpload,
   getAllProducts,
   getProductById,
   updateProduct,
+  updateProductStatus,
+  bulkUpdateProductStatus,
   deleteProduct,
   bulkDeleteProducts,
   checkBulkDuplicates,
