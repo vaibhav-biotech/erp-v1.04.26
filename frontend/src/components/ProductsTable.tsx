@@ -725,9 +725,9 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
   const allOnPageSelected = sortedProducts.length > 0 && (selectAllMatching || selectedProductIds.length === sortedProducts.length);
 
   return (
-    <div className="bg-white rounded-lg shadow-lg overflow-hidden">
+    <div className="bg-white rounded-lg shadow-lg">
       {/* Header with Search & Filter */}
-      <div className="p-6 border-b border-gray-200">
+      <div className="p-6 border-b border-gray-200 rounded-t-lg">
         {statusBanner && (
           <div
             className={`mb-4 px-4 py-3 rounded-lg border text-sm font-medium flex items-center justify-between ${
@@ -1031,18 +1031,19 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
         </table>
       </div>
 
-      {/* Pagination & Page Size */}
-      <div className="px-6 py-4 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      {/* Sticky Pagination & Page Size Footer */}
+      <div className="sticky bottom-0 z-20 bg-white/95 backdrop-blur-sm pl-6 pr-20 py-3.5 border-t border-gray-200 rounded-b-lg shadow-[0_-4px_12px_rgba(0,0,0,0.06)] flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-gray-600">
             Showing page {pagination.currentPage} of {Math.max(1, pagination.totalPages)} ({pagination.total} total)
           </p>
           <div className="flex items-center gap-2 border-l border-gray-300 pl-3">
             <span className="text-sm text-gray-600">Rows per page:</span>
             <select
+              aria-label="Rows per page"
               value={pagination.pageSize}
               onChange={(e) => setPagination(prev => ({ ...prev, pageSize: Number(e.target.value), currentPage: 1 }))}
-              className="border border-gray-300 rounded-lg px-2 py-1 text-sm focus:outline-none focus:border-green-500"
+              className="bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-800 cursor-pointer focus:outline-none focus:border-green-500"
             >
               <option value={10}>10</option>
               <option value={25}>25</option>
@@ -1058,14 +1059,14 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
             <button
               onClick={() => setPagination(prev => ({ ...prev, currentPage: Math.max(1, prev.currentPage - 1) }))}
               disabled={pagination.currentPage === 1}
-              className="px-3 py-1 border border-gray-300 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50 transition"
+              className="px-3.5 py-1.5 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50 transition"
             >
               Previous
             </button>
             <button
               onClick={() => setPagination(prev => ({ ...prev, currentPage: Math.min(prev.totalPages, prev.currentPage + 1) }))}
               disabled={pagination.currentPage === pagination.totalPages}
-              className="px-3 py-1 border border-gray-300 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50 transition"
+              className="px-3.5 py-1.5 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50 transition"
             >
               Next
             </button>
