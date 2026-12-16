@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { buildApiUrl, getApiHeaders } from '@/lib/storeConfig';
+import { formatPaymentMethodLabel, isPaidStatus } from '@/lib/paymentDisplay';
 
 export default function OrderDetailPage() {
   const { customer, customerToken } = useAuth();
@@ -155,9 +156,14 @@ export default function OrderDetailPage() {
                             <p className="font-montserrat font-bold text-black">
                               {item.name}
                             </p>
-                            {item.size && (
+                            {(item.sizeVariant?.name || item.size) && (
                               <p className="text-gray-600 text-sm">
-                                Size: {item.size}
+                                Size: {item.sizeVariant?.name || item.size}
+                              </p>
+                            )}
+                            {item.potVariant?.name && (
+                              <p className="text-gray-600 text-sm">
+                                Planter: {item.potVariant.name}
                               </p>
                             )}
                             <p className="text-gray-600 text-sm">
@@ -265,11 +271,13 @@ export default function OrderDetailPage() {
                       Shipping Address
                     </h2>
                     <div className="text-gray-700 font-montserrat">
-                      <p className="font-bold text-black">{`${customer.firstName || ''} ${customer.lastName || ''}`.trim()}</p>
-                      <p>{order.address?.street || order.shippingAddress?.address || '-'}</p>
+                      <p className="font-bold text-black">
+                        {`${order.address?.firstName || order.shippingAddress?.firstName || customer.firstName || ''} ${order.address?.lastName || order.shippingAddress?.lastName || customer.lastName || ''}`.trim()}
+                      </p>
+                      <p>{order.address?.street || order.shippingAddress?.street || order.shippingAddress?.address || '-'}</p>
                       <p>
                         {order.address?.city || order.shippingAddress?.city || '-'}, {order.address?.state || order.shippingAddress?.state || '-'}{' '}
-                        {order.address?.pincode || order.shippingAddress?.postalCode || '-'}
+                        {order.address?.pincode || order.shippingAddress?.pincode || order.shippingAddress?.zipCode || order.shippingAddress?.postalCode || '-'}
                       </p>
                       {(order.address?.phone || order.shippingAddress?.phone) && (
                         <p className="mt-2 text-black font-montserrat">
@@ -291,24 +299,24 @@ export default function OrderDetailPage() {
                       <div className="flex justify-between">
                         <span className="text-gray-600">Subtotal</span>
                         <span className="text-black font-bold">
-                          ₹{order.subtotal.toLocaleString('en-IN')}
+                          ₹{Number(order.subtotal ?? 0).toLocaleString('en-IN')}
                         </span>
                       </div>
                       {Number(order.tax || 0) > 0 && (
                         <div className="flex justify-between">
                           <span className="text-gray-600">Tax ({Number(order.taxRate || 18)}%)</span>
                           <span className="text-black font-bold">
-                            ₹{order.tax.toLocaleString('en-IN')}
+                            ₹{Number(order.tax || 0).toLocaleString('en-IN')}
                           </span>
                         </div>
                       )}
                       <div className="flex justify-between">
                         <span className="text-gray-600">Shipping</span>
                         <span className="text-black font-bold">
-                          {order.shipping === 0 ? (
+                          {Number(order.shipping || 0) === 0 ? (
                             <span className="text-green-600">FREE</span>
                           ) : (
-                            `₹${order.shipping}`
+                            `₹${Number(order.shipping || 0)}`
                           )}
                         </span>
                       </div>
@@ -317,7 +325,7 @@ export default function OrderDetailPage() {
                     <div className="flex justify-between font-montserrat font-bold text-lg mb-6">
                       <span className="text-black">Total</span>
                       <span className="text-black">
-                        ₹{order.total.toLocaleString('en-IN')}
+                        ₹{Number(order.total ?? order.totalAmount ?? 0).toLocaleString('en-IN')}
                       </span>
                     </div>
 
@@ -326,16 +334,19 @@ export default function OrderDetailPage() {
                       <div>
                         <p className="text-gray-600 mb-1">Payment Method</p>
                         <p className="text-black font-bold">
-                          {String(order.paymentMethod || '').toLowerCase() === 'cod'
-                            ? 'Cash on Delivery'
-                            : order.paymentMethod}
+                          {formatPaymentMethodLabel(order)}
                         </p>
+                        {order.razorpayPaymentId && (
+                          <p className="text-xs text-gray-500 font-mono mt-0.5">
+                            Ref: {order.razorpayPaymentId}
+                          </p>
+                        )}
                       </div>
                       <div>
                         <p className="text-gray-600 mb-1">Payment Status</p>
                         <p
                           className={`font-bold ${
-                            ['paid', 'completed'].includes(String(order.paymentStatus || '').toLowerCase())
+                            isPaidStatus(order.paymentStatus)
                               ? 'text-green-600'
                               : 'text-yellow-600'
                           }`}

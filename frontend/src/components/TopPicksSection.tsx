@@ -13,6 +13,11 @@ interface TopPickProduct {
   rating: number;
   reviews: number;
   images: string[];
+  stock?: number;
+  sizeVariants?: Array<{ id: number; name: string; price: number; originalPrice?: number | null; tag?: string | null }>;
+  potVariants?: Array<{ id: number; name: string; price: number; originalPrice?: number | null; tag?: string | null }>;
+  additionalInfo?: Array<{ key: string; value: string }>;
+  showAdditionalInfo?: boolean;
   benefits?: string[];
 }
 

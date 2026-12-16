@@ -156,9 +156,9 @@ export default function CheckoutPage() {
     fetchTaxSettings();
   }, []);
 
-  // Redirect if cart is empty
+  // Redirect if cart is empty (only when an order hasn't just been placed)
   useEffect(() => {
-    if (cartItems.length === 0) {
+    if (!success && cartItems.length === 0) {
       redirectTimerRef.current = setTimeout(() => router.push('/products'), 2000);
     }
 
@@ -168,7 +168,7 @@ export default function CheckoutPage() {
         redirectTimerRef.current = null;
       }
     };
-  }, [cartItems.length, router]);
+  }, [cartItems.length, success, router]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -211,7 +211,7 @@ export default function CheckoutPage() {
         return;
       }
 
-      const placeActualOrder = async (isRazorpay = false) => {
+      const placeActualOrder = async (isOnlinePayment = false) => {
         // Save address if requested
         if (customerAuthenticated && customer && saveAsDefaultAddress) {
           try {
@@ -230,7 +230,7 @@ export default function CheckoutPage() {
                 isDefault: true
               })
             });
-          } catch(err) {
+          } catch (err) {
             console.error('Failed to save default address', err);
           }
         }
@@ -255,7 +255,7 @@ export default function CheckoutPage() {
             pincode: formData.pincode,
             phone: formData.phone,
           },
-          paymentMethod: formData.paymentMethod,
+          paymentMethod: isOnlinePayment ? 'online' : 'cod',
           preferredCourierId: courierPreference === 'custom' ? selectedCourierId : undefined,
         };
 
@@ -272,23 +272,26 @@ export default function CheckoutPage() {
           throw new Error(result.message || 'Failed to place order');
         }
 
-        const dbOrderId = result.data?.orderId || result.data?.orderNumber || result.data?._id || '';
+        const mongoOrderId = result.data?._id || '';
+        const displayOrderNumber = result.data?.orderNumber || result.data?.orderId || mongoOrderId;
 
-        // Only redirect if COD. For Razorpay, we need to return the ID.
-        if (!isRazorpay) {
-          clearCart();
+        // Only complete & redirect immediately for COD. Online orders complete after Razorpay verify.
+        if (!isOnlinePayment) {
+          setPlacedOrderId(displayOrderNumber);
           setSuccess(true);
-          setPlacedOrderId(dbOrderId);
-          
+          clearCart();
+
           redirectTimerRef.current = setTimeout(() => {
             router.push('/customer?tab=orders');
           }, 2000);
         }
-        
-        return dbOrderId;
+
+        return { mongoOrderId, displayOrderNumber };
       };
 
-      if (formData.paymentMethod === 'Razorpay') {
+      const isOnlineSelected = String(formData.paymentMethod || '').toLowerCase().trim() !== 'cod';
+
+      if (isOnlineSelected) {
         const res = await loadScript('https://checkout.razorpay.com/v1/checkout.js');
         if (!res) {
           setError('Razorpay SDK failed to load. Are you online?');
@@ -297,41 +300,51 @@ export default function CheckoutPage() {
           return;
         }
 
-        // 1. Get Razorpay Order ID and Key from our Backend
+        // 1. Create pending online order in DB (stock & email deferred until verified)
+        const { mongoOrderId, displayOrderNumber } = await placeActualOrder(true);
+        if (!mongoOrderId) {
+          setError('Failed to create order. Please try again.');
+          setLoading(false);
+          isSubmitting.current = false;
+          return;
+        }
+
+        // 2. Create Razorpay Order on backend using authoritative DB order total
         const createOrderRes = await fetch(buildApiUrl('/api/payments/create-order'), {
           method: 'POST',
           headers: getApiHeaders(customerToken || ''),
-          body: JSON.stringify({ amount: pricing.total, currency: 'INR' })
+          body: JSON.stringify({ dbOrderId: mongoOrderId, currency: 'INR' })
         });
-        
+
         const createOrderData = await createOrderRes.json();
-        
-        if (!createOrderData.success) {
+
+        if (!createOrderRes.ok || !createOrderData.success) {
+          await fetch(buildApiUrl('/api/payments/cancel'), {
+            method: 'POST',
+            headers: getApiHeaders(customerToken || ''),
+            body: JSON.stringify({
+              dbOrderId: mongoOrderId,
+              reason: 'Payment gateway initialization failed',
+            }),
+          }).catch(() => {});
+
           setError(createOrderData.error || 'Failed to initialize payment gateway');
           setLoading(false);
           isSubmitting.current = false;
           return;
         }
 
-        // 2. Create the Order in our DB (unpaid)
-        const dbOrderId = await placeActualOrder(true);
-        if (!dbOrderId) {
-          setLoading(false);
-          isSubmitting.current = false;
-          return; // Error handled inside placeActualOrder
-        }
-
         const { id: razorpayOrderId, amount: razorpayAmount, keyId } = createOrderData.data;
 
         const options = {
-          key: keyId, 
+          key: keyId,
           amount: razorpayAmount,
           currency: 'INR',
           name: 'Plant In Garden',
-          description: 'Order Payment',
+          description: `Order ${displayOrderNumber}`,
           order_id: razorpayOrderId,
           handler: async function (response: any) {
-            // 3. Verify Payment Signature
+            // 3. Verify Payment Signature using real MongoDB _id
             try {
               const verifyRes = await fetch(buildApiUrl('/api/payments/verify'), {
                 method: 'POST',
@@ -340,21 +353,21 @@ export default function CheckoutPage() {
                   razorpay_order_id: response.razorpay_order_id,
                   razorpay_payment_id: response.razorpay_payment_id,
                   razorpay_signature: response.razorpay_signature,
-                  dbOrderId: dbOrderId
+                  dbOrderId: mongoOrderId
                 })
               });
-              
+
               const verifyData = await verifyRes.json();
-              if (verifyData.success) {
-                clearCart();
+              if (verifyRes.ok && verifyData.success) {
+                setPlacedOrderId(displayOrderNumber);
                 setSuccess(true);
-                setPlacedOrderId(dbOrderId);
-                
+                clearCart();
+
                 redirectTimerRef.current = setTimeout(() => {
                   router.push('/customer?tab=orders');
                 }, 2000);
               } else {
-                setError(verifyData.error || 'Payment verification failed');
+                setError(verifyData.error || 'Payment verification failed. Please contact support with your payment ID.');
               }
             } catch (err) {
               setError(err instanceof Error ? err.message : 'Error verifying payment');
@@ -372,13 +385,19 @@ export default function CheckoutPage() {
             color: '#000000',
           },
           modal: {
-            ondismiss: function () {
+            ondismiss: async function () {
+              await fetch(buildApiUrl('/api/payments/cancel'), {
+                method: 'POST',
+                headers: getApiHeaders(customerToken || ''),
+                body: JSON.stringify({
+                  dbOrderId: mongoOrderId,
+                  reason: 'Payment cancelled by customer',
+                }),
+              }).catch(() => {});
+
               setLoading(false);
               isSubmitting.current = false;
-              setError('Payment was cancelled. Your order was created as Unpaid.');
-              redirectTimerRef.current = setTimeout(() => {
-                router.push('/customer?tab=orders');
-              }, 4000);
+              setError('Payment was cancelled. You can retry payment or switch to Cash on Delivery.');
             }
           }
         };
@@ -400,14 +419,13 @@ export default function CheckoutPage() {
   const pricing = useMemo(() => {
     const subtotal = getSubtotal();
     const shipping = subtotal >= shippingConfig.freeShippingThreshold ? 0 : shippingConfig.shippingCost;
-    // GST is inclusive in price, so we don't add it on top of cart total
-    const appliedRate = 0; 
-    const tax = 0;
+    const appliedRate = taxSettings.enabled ? taxSettings.rate : 0;
+    const tax = Math.round(subtotal * (appliedRate / 100) * 100) / 100;
     const total = subtotal + shipping + tax;
     return { subtotal, shipping, tax, total, appliedRate };
   }, [getSubtotal, cartItems, taxSettings, shippingConfig]);
 
-  if (cartItems.length === 0) {
+  if (!success && cartItems.length === 0) {
     return (
       <>
         <PublicNavbar />

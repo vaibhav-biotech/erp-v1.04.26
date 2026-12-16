@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { buildApiUrl, getApiHeaders } from '@/lib/storeConfig';
+import { isOnlinePayment } from '@/lib/paymentDisplay';
 import ProfileTab from '@/components/customer/ProfileTab';
 import AddressTab from '@/components/customer/AddressTab';
 import SettingsTab from '@/components/customer/SettingsTab';
@@ -14,10 +15,13 @@ interface CustomerOrder {
   orderNumber?: string;
   orderId?: string;
   total: number;
+  totalAmount?: number;
   orderStatus?: string;
   status?: string;
   paymentStatus?: string;
   paymentMethod?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
   createdAt: string;
   items?: Array<{ quantity: number }>;
 }
@@ -147,7 +151,7 @@ export default function CustomerDashboard() {
                         <p className="text-xs uppercase tracking-wide text-gray-500">Order ID</p>
                         <p className="text-gray-900 font-semibold mt-1">
                           {order.orderNumber || order.orderId || order._id}
-                          {order.paymentMethod === 'online' ? (
+                          {isOnlinePayment(order) ? (
                             <span className="ml-2 inline-block px-2 py-0.5 rounded text-xs font-bold bg-blue-100 text-blue-800">PRE-PAID</span>
                           ) : (
                             <span className="ml-2 inline-block px-2 py-0.5 rounded text-xs font-bold bg-gray-100 text-gray-800">COD</span>
@@ -162,7 +166,7 @@ export default function CustomerDashboard() {
                         <span className={`px-3 py-1 rounded-full text-xs font-semibold ${getStatusBadge(normalizedStatus)}`}>
                           {formatLabel(normalizedStatus)}
                         </span>
-                        <p className="text-gray-900 font-semibold">₹{Number(order.total || 0).toLocaleString('en-IN')}</p>
+                        <p className="text-gray-900 font-semibold">₹{Number(order.total ?? order.totalAmount ?? 0).toLocaleString('en-IN')}</p>
                         <Link
                           href={`/customer/orders/${order._id}`}
                           className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 transition-colors text-sm"

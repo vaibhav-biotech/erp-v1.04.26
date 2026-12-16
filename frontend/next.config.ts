@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: appRoot,
   },
+  experimental: {
+    turbopackFileSystemCacheForDev: false,
+  },
   images: {
     formats: ['image/avif', 'image/webp'],
     remotePatterns: [

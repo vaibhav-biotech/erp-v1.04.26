@@ -43,7 +43,7 @@ router.get('/dashboard-stats', async (req, res) => {
     });
 
     const db = mongoose.connection.db;
-    const orders = await db.collection('orders').find({ paymentStatus: 'paid' }).toArray();
+    const orders = await db.collection('orders').find({ paymentStatus: { $in: ['paid', 'Paid'] } }).toArray();
     const totalOrders = orders.length;
     const totalRevenue = orders.reduce((sum, order) => sum + (order.totalAmount || order.total || 0), 0);
     
@@ -121,7 +121,11 @@ router.get('/stores', async (req, res) => {
       store.ordersCount = storeOrders.length;
       store.customersCount = storeCustomers.length;
       
-      const revenueOrders = storeOrders.filter(o => o.paymentStatus === 'paid' || o.paymentMethod === 'COD' || o.orderStatus === 'completed');
+      const revenueOrders = storeOrders.filter(o =>
+        String(o.paymentStatus || '').toLowerCase() === 'paid' ||
+        String(o.paymentMethod || '').toLowerCase() === 'cod' ||
+        String(o.orderStatus || '').toLowerCase() === 'completed'
+      );
       store.revenue = revenueOrders.reduce((sum, o) => sum + (o.totalAmount || o.total || 0), 0);
       
       if (storeStaffAdmins.length > 0) {

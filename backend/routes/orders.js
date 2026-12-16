@@ -1,5 +1,6 @@
 const express = require('express');
 const mongoose = require('mongoose');
+const jwt = require('jsonwebtoken');
 const router = express.Router();
 const Store = require('../models/Store');
 const ShippingSettings = require('../models/ShippingSettings');
@@ -7,6 +8,70 @@ const emailService = require('../services/email.service');
 
 const ORDER_STATUS_OPTIONS = ['pending', 'confirmed', 'processing', 'packed', 'shipped', 'out_for_delivery', 'delivered', 'cancelled', 'returned'];
 const PAYMENT_STATUS_OPTIONS = ['pending', 'paid', 'failed', 'refunded', 'cod_pending'];
+
+const normalizePaymentMethod = (rawMethod) => {
+  const normalized = String(rawMethod || '').toLowerCase().trim();
+  if (!normalized || normalized === 'cod' || normalized === 'cash on delivery' || normalized === 'cash') {
+    return 'cod';
+  }
+  return 'online';
+};
+
+const verifyBearerToken = (req) => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    return { ok: false, status: 500, message: 'Server authentication is not configured' };
+  }
+  const authHeader = req.headers.authorization;
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  if (!token) {
+    return { ok: false, status: 401, message: 'Authentication required' };
+  }
+  try {
+    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
+    return { ok: true, decoded };
+  } catch {
+    return { ok: false, status: 401, message: 'Invalid or expired token' };
+  }
+};
+
+const requireAdminAuth = (req, res, next) => {
+  const auth = verifyBearerToken(req);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ success: false, message: auth.message });
+  }
+  const { decoded } = auth;
+  if (decoded.type === 'customer' || !decoded.role) {
+    return res.status(403).json({ success: false, message: 'Admin access required' });
+  }
+  req.user = decoded;
+  req.isAdminAuth = true;
+  if (decoded.role === 'store_admin' && decoded.storeName) {
+    req.storeName = decoded.storeName;
+  }
+  return next();
+};
+
+const requireCustomerOrAdminAuth = (req, res, next) => {
+  const auth = verifyBearerToken(req);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ success: false, message: auth.message });
+  }
+  const { decoded } = auth;
+  req.user = decoded;
+  if (decoded.type === 'customer') {
+    req.isAdminAuth = false;
+    req.authCustomerId = String(decoded.id || decoded.customerId || '');
+  } else if (decoded.role) {
+    req.isAdminAuth = true;
+    if (decoded.role === 'store_admin' && decoded.storeName) {
+      req.storeName = decoded.storeName;
+    }
+  } else {
+    return res.status(403).json({ success: false, message: 'Unauthorized token' });
+  }
+  return next();
+};
 
 const normalizeStoreName = (value) => {
   const normalized = String(value || '').toLowerCase().trim();
@@ -64,7 +129,7 @@ const getStoreTaxSettings = async (storeName) => {
 };
 
 // Manual Order Creation (Admin)
-router.post('/manual', async (req, res) => {
+router.post('/manual', requireAdminAuth, async (req, res) => {
   try {
     const {
       customerId,
@@ -287,7 +352,7 @@ router.post('/manual', async (req, res) => {
 });
 
 // Create Order
-router.post('/', async (req, res) => {
+router.post('/', requireCustomerOrAdminAuth, async (req, res) => {
   try {
     const {
       customerId,
@@ -304,6 +369,13 @@ router.post('/', async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Missing required fields',
+      });
+    }
+
+    if (!req.isAdminAuth && String(customerId) !== req.authCustomerId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Cannot place an order for another customer',
       });
     }
 
@@ -349,7 +421,9 @@ router.post('/', async (req, res) => {
 
     // Create order object
     const now = new Date();
-    const initialPaymentStatus = String(paymentMethod || '').toLowerCase() === 'cod' ? 'cod_pending' : 'pending';
+    const normalizedPaymentMethod = normalizePaymentMethod(paymentMethod);
+    const isCodOrder = normalizedPaymentMethod === 'cod';
+    const initialPaymentStatus = isCodOrder ? 'cod_pending' : 'pending';
 
     const orderData = {
       _id: new mongoose.Types.ObjectId(),
@@ -361,12 +435,14 @@ router.post('/', async (req, res) => {
         name: item.name,
         quantity: item.quantity,
         price: item.price,
+        image: item.image || '',
         sizeVariant: item.sizeVariant,
         potVariant: item.potVariant,
       })),
       address,
       shippingAddress: address,
-      paymentMethod,
+      paymentMethod: normalizedPaymentMethod,
+      paymentMethodDetail: String(paymentMethod).trim(),
       paymentStatus: initialPaymentStatus,
       orderStatus: 'pending',
       subtotal,
@@ -374,6 +450,9 @@ router.post('/', async (req, res) => {
       taxRate: effectiveTaxRate,
       shipping,
       total,
+      totalAmount: total,
+      stockDeducted: isCodOrder,
+      confirmationEmailSent: isCodOrder,
       notes,
       giftWrap,
       storeName,
@@ -383,7 +462,7 @@ router.post('/', async (req, res) => {
         {
           _id: new mongoose.Types.ObjectId(),
           status: 'pending',
-          note: 'Order placed by customer',
+          note: isCodOrder ? 'Order placed by customer (COD)' : 'Order initiated — awaiting online payment',
           createdAt: now,
           visibility: 'customer',
         },
@@ -420,38 +499,40 @@ router.post('/', async (req, res) => {
 
     // Insert directly into MongoDB (no model needed for now)
     const db = mongoose.connection.db;
-    const result = await db.collection('orders').insertOne(orderData);
+    await db.collection('orders').insertOne(orderData);
 
-    // Deduct stock and log stock movement
-    const Product = require('../models/Product');
-    const StockMovement = require('../models/StockMovement');
-    
-    for (const item of items) {
-      if (item.productId) {
-        try {
-          const product = await Product.findById(item.productId);
-          if (product) {
-            product.stock = Math.max(0, product.stock - item.quantity);
-            await product.save();
+    // For COD orders, deduct stock and send confirmation email immediately.
+    // For online orders, both are deferred until Razorpay payment verification succeeds.
+    if (isCodOrder) {
+      const Product = require('../models/Product');
+      const StockMovement = require('../models/StockMovement');
+
+      for (const item of items) {
+        if (item.productId) {
+          try {
+            const product = await Product.findById(item.productId);
+            if (product) {
+              product.stock = Math.max(0, product.stock - item.quantity);
+              await product.save();
+            }
+
+            await StockMovement.create({
+              productId: item.productId,
+              delta: -item.quantity,
+              reason: 'Order',
+              referenceId: orderData.orderNumber,
+              notes: 'Customer order placed'
+            });
+          } catch (err) {
+            console.error(`Failed to deduct stock for product ${item.productId}:`, err);
           }
-          
-          await StockMovement.create({
-            productId: item.productId,
-            delta: -item.quantity,
-            reason: 'Order',
-            referenceId: orderData.orderNumber,
-            notes: 'Customer order placed'
-          });
-        } catch (err) {
-          console.error(`Failed to deduct stock for product ${item.productId}:`, err);
         }
       }
+
+      emailService.sendOrderConfirmation(orderData).catch(err => console.error("Order confirmation email failed:", err));
     }
 
     console.log('✅ Order created:', orderData.orderNumber);
-
-    // Send order confirmation email
-    emailService.sendOrderConfirmation(orderData).catch(err => console.error("Order confirmation email failed:", err));
 
     res.status(201).json({
       success: true,
@@ -462,6 +543,7 @@ router.post('/', async (req, res) => {
         orderNumber: orderData.orderNumber,
         total: orderData.total,
         status: orderData.orderStatus,
+        paymentMethod: orderData.paymentMethod,
       },
     });
   } catch (error) {
@@ -475,7 +557,7 @@ router.post('/', async (req, res) => {
 });
 
 // Get Orders for Store (Admin)
-router.get('/', async (req, res) => {
+router.get('/', requireAdminAuth, async (req, res) => {
   try {
     const storeName = req.storeName || 'plantsingarden';
 
@@ -502,9 +584,15 @@ router.get('/', async (req, res) => {
 });
 
 // Get Customer Orders
-router.get('/customer/:customerId', async (req, res) => {
+router.get('/customer/:customerId', requireCustomerOrAdminAuth, async (req, res) => {
   try {
     const { customerId } = req.params;
+    if (!req.isAdminAuth && String(customerId) !== req.authCustomerId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden',
+      });
+    }
     const storeName = req.storeName || 'plantsingarden';
     const customerObjectId = toObjectId(customerId);
 
@@ -541,7 +629,7 @@ router.get('/customer/:customerId', async (req, res) => {
 });
 
 // Get Single Order
-router.get('/:orderId', async (req, res) => {
+router.get('/:orderId', requireCustomerOrAdminAuth, async (req, res) => {
   try {
     const { orderId } = req.params;
     const storeName = req.storeName || 'plantsingarden';
@@ -567,6 +655,13 @@ router.get('/:orderId', async (req, res) => {
       });
     }
 
+    if (!req.isAdminAuth && String(order.customerId) !== req.authCustomerId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden',
+      });
+    }
+
     res.json({
       success: true,
       data: order,
@@ -582,7 +677,7 @@ router.get('/:orderId', async (req, res) => {
 });
 
 // Update Order Status (Admin only)
-router.patch('/:orderId', async (req, res) => {
+router.patch('/:orderId', requireAdminAuth, async (req, res) => {
   try {
     const { orderId } = req.params;
     const {
@@ -693,8 +788,8 @@ router.patch('/:orderId', async (req, res) => {
       };
     }
 
-    let finalTrackingUrl = trackingUrl;
-    if (courierName && trackingNumber && trackingUrl === undefined) {
+    let finalTrackingUrl = typeof trackingUrl === 'string' ? trackingUrl.trim() : trackingUrl;
+    if (courierName && trackingNumber && (!finalTrackingUrl || finalTrackingUrl === '')) {
       try {
         const ShippingPartner = require('../models/ShippingPartner');
         const partner = await ShippingPartner.findOne({ name: courierName });
@@ -789,7 +884,7 @@ router.patch('/:orderId', async (req, res) => {
 });
 
 // Generate Invoice (Admin)
-router.post('/:orderId/invoice', async (req, res) => {
+router.post('/:orderId/invoice', requireAdminAuth, async (req, res) => {
   try {
     const { orderId } = req.params;
     const { invoiceDate } = req.body || {};

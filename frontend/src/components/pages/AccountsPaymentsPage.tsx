@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { FiCheckCircle, FiXCircle, FiClock, FiSearch } from 'react-icons/fi';
 import { useAuth } from '@/contexts/AuthContext';
 import { buildApiUrl, fetchWithStore } from '@/lib/storeConfig';
+import { isOnlinePayment, isPaidStatus, isRefundedStatus, formatPaymentMethodLabel } from '@/lib/paymentDisplay';
 
 export default function AccountsPaymentsPage() {
   const { adminToken } = useAuth();
@@ -39,21 +40,30 @@ export default function AccountsPaymentsPage() {
   
   const storeNames = Array.from(new Set(validPayments.map(o => o.storeName || o.store?.name || 'Unknown Store')));
 
+  const getCustomerDisplayName = (payment: any) => {
+    if (payment.customerInfo?.name) return payment.customerInfo.name;
+    const fromInfo = [payment.customerInfo?.firstName, payment.customerInfo?.lastName].filter(Boolean).join(' ').trim();
+    if (fromInfo) return fromInfo;
+    const fromAddr = [payment.address?.firstName, payment.address?.lastName].filter(Boolean).join(' ').trim();
+    if (fromAddr) return fromAddr;
+    return 'Unknown';
+  };
+
   const filteredPayments = validPayments.filter(o => {
     const sName = o.storeName || o.store?.name || 'Unknown Store';
     if (filterStore !== 'all' && sName !== filterStore) return false;
     
     if (filterMethod !== 'all') {
-      const isOnline = o.paymentMethod === 'online' || o.razorpayOrderId;
+      const isOnline = isOnlinePayment(o);
       if (filterMethod === 'online' && !isOnline) return false;
       if (filterMethod === 'offline' && isOnline) return false;
     }
 
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
-      const matchId = o._id.toLowerCase().includes(term);
+      const matchId = o._id?.toLowerCase().includes(term) || o.orderNumber?.toLowerCase().includes(term);
       const matchRz = o.razorpayPaymentId?.toLowerCase().includes(term);
-      const matchCust = o.customerInfo?.name?.toLowerCase().includes(term);
+      const matchCust = getCustomerDisplayName(o).toLowerCase().includes(term);
       if (!matchId && !matchRz && !matchCust) return false;
     }
     return true;
@@ -134,37 +144,37 @@ export default function AccountsPaymentsPage() {
                 filteredPayments.map(payment => (
                   <tr key={payment._id} className="hover:bg-gray-50 transition">
                     <td className="px-6 py-4">
-                      <div className="font-mono text-xs text-gray-900 mb-1">Ord: {payment._id}</div>
-                      {payment.paymentMethod === 'online' || payment.razorpayOrderId ? (
+                      <div className="font-mono text-xs text-gray-900 mb-1">Ord: {payment.orderNumber || payment._id}</div>
+                      {isOnlinePayment(payment) ? (
                         payment.razorpayPaymentId ? (
                           <div className="font-mono text-xs text-blue-600 bg-blue-50 inline-block px-2 py-0.5 rounded">
                             Pay: {payment.razorpayPaymentId}
                           </div>
                         ) : (
-                          <div className="text-xs text-orange-500">Pending Gateway Init</div>
+                          <div className="text-xs text-orange-500">Online ({formatPaymentMethodLabel(payment)})</div>
                         )
                       ) : (
                         <div className="font-mono text-xs text-gray-600 bg-gray-100 inline-block px-2 py-0.5 rounded">
-                          Method: {payment.paymentMethod || 'Offline'}
+                          Method: {formatPaymentMethodLabel(payment)}
                         </div>
                       )}
                     </td>
                     <td className="px-6 py-4">
-                      <div className="font-medium text-gray-900">{payment.customerInfo?.name || 'Unknown'}</div>
-                      <div className="text-xs text-gray-500">{payment.customerInfo?.email}</div>
+                      <div className="font-medium text-gray-900">{getCustomerDisplayName(payment)}</div>
+                      <div className="text-xs text-gray-500">{payment.customerInfo?.email || payment.address?.phone || ''}</div>
                     </td>
                     <td className="px-6 py-4 text-gray-700 font-medium">
                       {payment.storeName || payment.store?.name}
                     </td>
                     <td className="px-6 py-4 font-bold text-gray-900">
-                      ₹{payment.totalAmount?.toLocaleString()}
+                      ₹{Number(payment.total ?? payment.totalAmount ?? 0).toLocaleString('en-IN')}
                     </td>
                     <td className="px-6 py-4">
-                      {payment.paymentStatus === 'Paid' ? (
+                      {isPaidStatus(payment.paymentStatus) ? (
                         <span className="flex items-center gap-1.5 text-green-700 bg-green-50 px-2.5 py-1 rounded-full text-xs font-bold w-fit">
                           <FiCheckCircle /> Verified
                         </span>
-                      ) : payment.paymentStatus === 'Refunded' ? (
+                      ) : isRefundedStatus(payment.paymentStatus) ? (
                         <span className="flex items-center gap-1.5 text-red-700 bg-red-50 px-2.5 py-1 rounded-full text-xs font-bold w-fit">
                           <FiXCircle /> Refunded
                         </span>

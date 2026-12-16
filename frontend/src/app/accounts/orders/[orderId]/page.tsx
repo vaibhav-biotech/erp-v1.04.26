@@ -168,7 +168,9 @@ export default function AccountsOrderDetailsPage() {
 
   useEffect(() => {
     loadOrder();
-    fetch('/api/shipping/partners')
+    fetch(buildApiUrl('/api/shipping/partners'), {
+      headers: getApiHeaders(adminToken || undefined),
+    })
       .then(res => res.json())
       .then(data => {
         if (data.success && data.data) {
@@ -198,8 +200,8 @@ export default function AccountsOrderDetailsPage() {
         paymentStatus,
         courierName: carrier,
         trackingNumber,
-        trackingUrl,
       };
+      if (trackingUrl.trim()) body.trackingUrl = trackingUrl.trim();
 
       if (overridePaymentDate) body.paymentDate = overridePaymentDate;
       if (overrideCreatedAt) body.createdAt = overrideCreatedAt;

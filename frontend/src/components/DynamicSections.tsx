@@ -122,7 +122,7 @@ export default function DynamicSections() {
                   {section.productIds.map((product) => (
                     <div 
                       key={product._id} 
-                      className={section.productIds.length > 4 ? "w-[280px] min-w-[280px] sm:w-[300px] sm:min-w-[300px] flex-shrink-0 snap-start" : "w-full"}
+                      className={section.productIds.length > 4 ? "w-[280px] min-w-[280px] sm:w-[300px] sm:min-w-[300px] flex-shrink-0 snap-start" : "w-full h-full"}
                     >
                       <ProductGridCard product={mapProductToCardProps(product)} />
                     </div>

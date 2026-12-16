@@ -15,8 +15,10 @@ interface Product {
   rating: number;
   reviews: number;
   images: string[];
-  potVariants?: Array<{ id: number; name: string; price: number; tag?: string }>;
-  sizeVariants?: Array<{ id: number; name: string; price: number; tag?: string }>;
+  potVariants?: Array<{ id: number; name: string; price: number; originalPrice?: number | null; tag?: string | null }>;
+  sizeVariants?: Array<{ id: number; name: string; price: number; originalPrice?: number | null; tag?: string | null }>;
+  additionalInfo?: Array<{ key: string; value: string }>;
+  showAdditionalInfo?: boolean;
   stock: number;
 }
 
@@ -187,6 +189,7 @@ export default function ProductGrid({
           {filteredProducts.map((product, index) => (
             <motion.div
               key={product._id}
+              className="h-full"
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { FiEye, FiRefreshCw, FiPlus } from 'react-icons/fi';
 import { buildApiUrl, getApiHeaders } from '@/lib/storeConfig';
+import { isOnlinePayment } from '@/lib/paymentDisplay';
 import { useAuth } from '@/contexts/AuthContext';
 import CreateOrderModal from '@/components/CreateOrderModal';
 import ShippingDetailsModal from '@/components/ShippingDetailsModal';
@@ -298,7 +299,7 @@ export default function StoreAdminOrdersListPage() {
                     <tr key={order._id} className="border-b border-gray-100 hover:bg-gray-50">
                       <td className="px-5 py-4 text-sm font-semibold text-gray-900">
                         {orderCode}
-                        {order.paymentMethod === 'online' ? (
+                        {isOnlinePayment(order) ? (
                           <div className="mt-1"><span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-blue-100 text-blue-800">PRE-PAID</span></div>
                         ) : (
                           <div className="mt-1"><span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-gray-100 text-gray-800">COD</span></div>

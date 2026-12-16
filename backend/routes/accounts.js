@@ -46,11 +46,13 @@ router.get('/dashboard', async (req, res) => {
 
     // 1. Order stats
     const orders = await db.collection('orders').find({}).toArray();
+    const isPaid = (o) => String(o.paymentStatus || '').toLowerCase() === 'paid';
+    const isPendingPayment = (o) => ['pending', 'cod_pending', 'unpaid'].includes(String(o.paymentStatus || 'pending').toLowerCase());
     const totalOrders = orders.length;
-    const paidOrders = orders.filter(o => o.paymentStatus === 'paid').length;
-    const pendingOrders = orders.filter(o => o.paymentStatus === 'pending').length;
-    const totalRevenue = orders.reduce((sum, o) => sum + (o.paymentStatus === 'paid' ? (Number(o.total) || 0) : 0), 0);
-    const pendingRevenue = orders.reduce((sum, o) => sum + (o.paymentStatus === 'pending' ? (Number(o.total) || 0) : 0), 0);
+    const paidOrders = orders.filter(isPaid).length;
+    const pendingOrders = orders.filter(isPendingPayment).length;
+    const totalRevenue = orders.reduce((sum, o) => sum + (isPaid(o) ? (Number(o.total ?? o.totalAmount) || 0) : 0), 0);
+    const pendingRevenue = orders.reduce((sum, o) => sum + (isPendingPayment(o) ? (Number(o.total ?? o.totalAmount) || 0) : 0), 0);
 
     // 2. Purchase Orders
     const pos = await db.collection('purchaseorders').find({}).toArray();

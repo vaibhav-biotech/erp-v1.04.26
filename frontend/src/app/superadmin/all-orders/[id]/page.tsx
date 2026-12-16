@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { FiArrowLeft, FiPackage, FiTruck, FiCreditCard, FiUser, FiMapPin, FiClock } from 'react-icons/fi';
 import { useAuth } from '@/contexts/AuthContext';
 import { buildApiUrl } from '@/lib/storeConfig';
+import { isPaidStatus } from '@/lib/paymentDisplay';
 
 const formatCurrency = (amount: number) => {
   return new Intl.NumberFormat('en-IN', {
@@ -105,7 +106,7 @@ export default function OrderDetailsPage({ params }: PageProps) {
             Order: {order.orderStatus?.replace('_', ' ').toUpperCase()}
           </span>
           <span className={`px-4 py-2 rounded-lg text-sm font-bold border ${
-            order.paymentStatus === 'paid' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-yellow-50 text-yellow-700 border-yellow-200'
+            isPaidStatus(order.paymentStatus) ? 'bg-green-50 text-green-700 border-green-200' : 'bg-yellow-50 text-yellow-700 border-yellow-200'
           }`}>
             Payment: {order.paymentStatus?.replace('_', ' ').toUpperCase()}
           </span>

@@ -228,7 +228,10 @@ router.get('/dashboard-stats', verifyAdminToken, async (req, res) => {
     const totalCategories = await mongoose.connection.db.collection('categories').countDocuments({});
     
     const db = mongoose.connection.db;
-    const orders = await db.collection('orders').find({ storeName: { $in: storeAliases }, paymentStatus: 'paid' }).toArray();
+    const orders = await db.collection('orders').find({
+      storeName: { $in: storeAliases },
+      paymentStatus: { $in: ['paid', 'Paid'] },
+    }).toArray();
     const totalOrders = orders.length;
     const totalRevenue = orders.reduce((sum, order) => sum + (order.totalAmount || order.total || 0), 0);
 

@@ -1434,7 +1434,7 @@ const listAdminDynamicSections = async (storeName) => {
 const listPublicDynamicSections = async (storeName) => {
   return await DynamicSection.find({ isActive: true, $or: getStoreNameMatchConditions(storeName) })
     .sort({ displayOrder: 1, createdAt: -1 })
-    .populate('productIds', 'name sku category originalPrice finalPrice discount rating reviews stock tags benefits images status')
+    .populate('productIds', 'name sku category originalPrice finalPrice discount rating reviews stock tags sizeVariants potVariants additionalInfo showAdditionalInfo images status')
     .lean();
 };
 

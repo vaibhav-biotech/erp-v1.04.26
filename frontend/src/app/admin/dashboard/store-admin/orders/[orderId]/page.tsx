@@ -13,6 +13,7 @@ import {
   FiTruck,
 } from 'react-icons/fi';
 import { buildApiUrl, getApiHeaders } from '@/lib/storeConfig';
+import { formatPaymentMethodLabel } from '@/lib/paymentDisplay';
 import { useAuth } from '@/contexts/AuthContext';
 import GenerateInvoiceModal from '@/components/GenerateInvoiceModal';
 import ShippingDetailsModal from '@/components/ShippingDetailsModal';
@@ -165,7 +166,9 @@ export default function StoreAdminOrderDetailsPage() {
 
   useEffect(() => {
     loadOrder();
-    fetch('/api/shipping/partners')
+    fetch(buildApiUrl('/api/shipping/partners'), {
+      headers: getApiHeaders(adminToken || undefined),
+    })
       .then(res => res.json())
       .then(data => {
         if (data.success && data.data) {
@@ -191,8 +194,8 @@ export default function StoreAdminOrderDetailsPage() {
         paymentStatus,
         courierName: carrier,
         trackingNumber,
-        trackingUrl,
       };
+      if (trackingUrl.trim()) body.trackingUrl = trackingUrl.trim();
 
       if (estimatedDeliveryDate) body.estimatedDelivery = estimatedDeliveryDate;
       if (customerUpdate.trim()) body.customerUpdate = customerUpdate.trim();
@@ -530,7 +533,7 @@ export default function StoreAdminOrderDetailsPage() {
                 <span>Total</span>
                 <span>₹{Number(order.total || 0).toFixed(2)}</span>
               </div>
-              <p className="text-xs text-gray-500 pt-2">Payment Method: {titleize(order.paymentMethod || 'cod')}</p>
+              <p className="text-xs text-gray-500 pt-2">Payment Method: {formatPaymentMethodLabel(order)}</p>
               <p className="text-xs text-gray-500">Payment Status: {titleize(order.paymentStatus || 'pending')}</p>
               {order.invoice?.generatedAt && (
                 <p className="text-xs text-green-700 pt-1">
