@@ -3,13 +3,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { useCart } from '@/contexts/CartContext';
+import { useCart, getCartItemId } from '@/contexts/CartContext';
 import { useAuth } from '@/contexts/AuthContext';
 import PublicNavbar from '@/components/PublicNavbar';
 import PublicFooter from '@/components/PublicFooter';
 import AuthModal from '@/components/AuthModal';
 import Link from 'next/link';
-import { Loader2, MapPin, CreditCard, Smartphone, Briefcase, ShieldCheck } from 'lucide-react';
+import { Loader2, MapPin, CreditCard, Smartphone, Briefcase, ShieldCheck, Minus, Plus, Trash2 } from 'lucide-react';
 import { buildApiUrl, getApiHeaders } from '@/lib/storeConfig';
 
 // Extend window for Razorpay
@@ -52,7 +52,7 @@ interface TaxSettings {
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { cartItems, getSubtotal, clearCart, shippingConfig } = useCart();
+  const { cartItems, getSubtotal, clearCart, updateQuantity, removeFromCart, shippingConfig } = useCart();
   const { customer, customerToken, customerAuthenticated, refreshCustomer } = useAuth();
   const [loading, setLoading] = useState(false);
   const [taxSettings, setTaxSettings] = useState<TaxSettings>({ enabled: false, rate: 18 });
@@ -916,33 +916,76 @@ export default function CheckoutPage() {
                 <h2 className="font-montserrat font-bold text-lg text-black mb-4">Order Summary</h2>
 
                 {/* Items */}
-                <div className="border-b border-gray-200 pb-4 space-y-2">
-                  {cartItems.map((item, idx) => (
-                    <div key={`${item.productId}-${idx}`} className="flex items-start gap-3 text-sm">
-                      <img
-                        src={item.image || '/placeholder.png'}
-                        alt={item.name}
-                        className="w-12 h-12 rounded-md object-cover border border-gray-200 shrink-0"
-                        loading="lazy"
-                        decoding="async"
-                        onError={(e) => {
-                          e.currentTarget.src = 'https://via.placeholder.com/80?text=Plant';
-                        }}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex justify-between gap-2 font-montserrat text-gray-600">
-                          <span className="font-semibold text-gray-800 truncate">{item.name}</span>
-                          <span className="shrink-0">₹{item.totalPrice.toLocaleString('en-IN')}</span>
-                        </div>
-                        <p className="text-xs text-gray-500">Qty: {item.quantity}</p>
-                        <div className="text-xs text-gray-500 mt-1 space-y-0.5">
-                          <p>Size: {item.sizeVariant.name} {item.sizeVariant.price > 0 && `(₹${item.sizeVariant.price})`}</p>
-                          <p>Pot: {item.potVariant.name} {item.potVariant.price > 0 && `(₹${item.potVariant.price})`}</p>
-                          {item.giftWrap?.isGift && <p className="text-green-600 font-medium">Gift Wrap: Added (+₹{item.giftWrap.price})</p>}
+                <div className="border-b border-gray-200 pb-4 space-y-3">
+                  {cartItems.map((item, idx) => {
+                    const cartItemId = getCartItemId(item);
+                    return (
+                      <div key={`${cartItemId}-${idx}`} className="flex items-start gap-3 text-sm">
+                        <img
+                          src={item.image || '/placeholder.png'}
+                          alt={item.name}
+                          className="w-12 h-12 rounded-md object-cover border border-gray-200 shrink-0"
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => {
+                            e.currentTarget.src = 'https://via.placeholder.com/80?text=Plant';
+                          }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex justify-between gap-2 font-montserrat text-gray-600">
+                            <span className="font-semibold text-gray-800 truncate">{item.name}</span>
+                            <span className="shrink-0 font-medium text-gray-900">
+                              ₹{item.totalPrice.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="text-xs text-gray-500 mt-1 space-y-0.5">
+                            <p>Size: {item.sizeVariant.name} {item.sizeVariant.price > 0 && `(₹${item.sizeVariant.price})`}</p>
+                            <p>Pot: {item.potVariant.name} {item.potVariant.price > 0 && `(₹${item.potVariant.price})`}</p>
+                            {item.giftWrap?.isGift && <p className="text-green-600 font-medium">Gift Wrap: Added (+₹{item.giftWrap.price})</p>}
+                          </div>
+
+                          {/* Quantity Controls & Delete Button */}
+                          <div className="flex items-center justify-between gap-2 mt-2">
+                            <div className="inline-flex items-center border border-gray-200 rounded-md bg-gray-50">
+                              <button
+                                type="button"
+                                disabled={loading}
+                                onClick={() => updateQuantity(cartItemId, item.quantity - 1)}
+                                aria-label={`Decrease quantity of ${item.name}`}
+                                className="p-1.5 text-gray-600 hover:text-black hover:bg-gray-100 rounded-l-md transition disabled:opacity-40"
+                              >
+                                <Minus size={13} />
+                              </button>
+                              <span className="px-2.5 text-xs font-montserrat font-semibold text-gray-900 select-none">
+                                {item.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={loading}
+                                onClick={() => updateQuantity(cartItemId, item.quantity + 1)}
+                                aria-label={`Increase quantity of ${item.name}`}
+                                className="p-1.5 text-gray-600 hover:text-black hover:bg-gray-100 rounded-r-md transition disabled:opacity-40"
+                              >
+                                <Plus size={13} />
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={() => removeFromCart(cartItemId)}
+                              aria-label={`Remove ${item.name} from order`}
+                              title="Remove item"
+                              className="inline-flex items-center gap-1 text-xs font-montserrat text-red-600 hover:text-red-700 hover:bg-red-50 px-2 py-1 rounded-md transition disabled:opacity-40"
+                            >
+                              <Trash2 size={13} />
+                              <span>Remove</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Pricing */}
