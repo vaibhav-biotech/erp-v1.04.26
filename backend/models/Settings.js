@@ -14,7 +14,8 @@ const SettingsSchema = new mongoose.Schema(
       superadminEmails: [{ type: String, trim: true }]
     },
     paymentGateway: {
-      allowOnlinePayments: { type: Boolean, default: true }
+      allowOnlinePayments: { type: Boolean, default: true },
+      codEnabled: { type: Boolean, default: true }
     }
   },
   { timestamps: true }

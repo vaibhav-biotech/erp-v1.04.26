@@ -24,6 +24,32 @@ export default function PaymentSettingsPage() {
   });
 
   const [settings, setSettings] = useState<any>(null);
+  const [savingMethod, setSavingMethod] = useState<'cod' | 'online' | null>(null);
+
+  const handleTogglePaymentMethod = async (field: 'codEnabled' | 'allowOnlinePayments', checked: boolean) => {
+    setError('');
+    setSuccessMsg('');
+    setSavingMethod(field === 'codEnabled' ? 'cod' : 'online');
+    try {
+      const res = await fetchWithStore(buildApiUrl('/api/settings/global'), {
+        method: 'PUT',
+        token: adminToken || undefined,
+        body: JSON.stringify({ paymentGateway: { [field]: checked } }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setError(data.error || 'Failed to update payment method setting');
+      } else {
+        setSettings(data.data);
+        const label = field === 'codEnabled' ? 'Cash on Delivery (COD)' : 'Online Payments (Razorpay)';
+        setSuccessMsg(`${label} ${checked ? 'enabled' : 'disabled'} for checkout.`);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to update payment method setting');
+    } finally {
+      setSavingMethod(null);
+    }
+  };
 
   useEffect(() => {
     fetchData();
@@ -194,6 +220,90 @@ export default function PaymentSettingsPage() {
 
         {/* Global Settings Panel */}
         <div className="space-y-4">
+          {/* Checkout Payment Methods */}
+          <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100">
+            <h2 className="font-bold text-gray-800 mb-1">Checkout Payment Methods</h2>
+            <p className="text-xs text-gray-500 mb-4">
+              Control which payment options customers see on the checkout page.
+            </p>
+
+            {/* COD Toggle */}
+            <div className="flex items-center justify-between mb-4 pb-4 border-b border-gray-100">
+              <div className="pr-3">
+                <div className="flex items-center gap-2">
+                  <h4 className="font-medium text-sm text-gray-900">Cash on Delivery (COD)</h4>
+                  <span
+                    className={`px-2 py-0.5 text-[11px] font-semibold rounded-full ${
+                      settings?.paymentGateway?.codEnabled !== false
+                        ? 'bg-green-100 text-green-700'
+                        : 'bg-gray-100 text-gray-600'
+                    }`}
+                  >
+                    {settings?.paymentGateway?.codEnabled !== false ? 'Enabled' : 'Disabled'}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Show COD option during storefront checkout
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  className="sr-only peer"
+                  disabled={savingMethod === 'cod'}
+                  checked={settings?.paymentGateway?.codEnabled !== false}
+                  onChange={(e) => handleTogglePaymentMethod('codEnabled', e.target.checked)}
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-600 peer-disabled:opacity-50"></div>
+              </label>
+            </div>
+
+            {/* Online / Razorpay Toggle */}
+            <div className="flex items-center justify-between">
+              <div className="pr-3">
+                <div className="flex items-center gap-2">
+                  <h4 className="font-medium text-sm text-gray-900">Online Payments (Razorpay)</h4>
+                  <span
+                    className={`px-2 py-0.5 text-[11px] font-semibold rounded-full ${
+                      settings?.paymentGateway?.allowOnlinePayments !== false
+                        ? 'bg-green-100 text-green-700'
+                        : 'bg-gray-100 text-gray-600'
+                    }`}
+                  >
+                    {settings?.paymentGateway?.allowOnlinePayments !== false ? 'Enabled' : 'Disabled'}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Show Razorpay option when an active gateway is configured
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  className="sr-only peer"
+                  disabled={savingMethod === 'online'}
+                  checked={settings?.paymentGateway?.allowOnlinePayments !== false}
+                  onChange={(e) => handleTogglePaymentMethod('allowOnlinePayments', e.target.checked)}
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600 peer-disabled:opacity-50"></div>
+              </label>
+            </div>
+
+            {settings?.paymentGateway?.allowOnlinePayments !== false &&
+              !gateways.some((gw) => gw.provider === 'razorpay' && gw.isActive) && (
+                <div className="mt-3 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+                  No active Razorpay gateway found. Add or activate one on the left to show Razorpay at checkout.
+                </div>
+              )}
+
+            {settings?.paymentGateway?.codEnabled === false &&
+              settings?.paymentGateway?.allowOnlinePayments === false && (
+                <div className="mt-3 p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 font-medium">
+                  Both COD and Online Payments are disabled — customers will not be able to place orders at checkout.
+                </div>
+              )}
+          </div>
+
           <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100">
             <h2 className="font-bold text-gray-800 mb-4">Email Notifications</h2>
             

@@ -379,6 +379,27 @@ router.post('/', requireCustomerOrAdminAuth, async (req, res) => {
       });
     }
 
+    // Enforce global checkout payment method settings
+    try {
+      const Settings = require('../models/Settings');
+      const globalSettings = await Settings.findOne({ type: 'global' }).lean();
+      const normalizedMethod = String(paymentMethod || '').trim().toLowerCase();
+      if (normalizedMethod === 'cod' && globalSettings?.paymentGateway?.codEnabled === false) {
+        return res.status(400).json({
+          success: false,
+          message: 'Cash on Delivery (COD) is currently disabled. Please select another payment method.',
+        });
+      }
+      if (normalizedMethod === 'razorpay' && globalSettings?.paymentGateway?.allowOnlinePayments === false) {
+        return res.status(400).json({
+          success: false,
+          message: 'Online payments are currently disabled. Please select another payment method.',
+        });
+      }
+    } catch (settingsErr) {
+      console.error('Error checking payment method settings:', settingsErr);
+    }
+
     // Get store name from middleware
     const storeName = normalizeStoreName(req.storeName || 'plantsingarden');
     const taxSettings = await getStoreTaxSettings(storeName);

@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const Store = require('../models/Store');
 const PaymentGateway = require('../models/PaymentGateway');
 const Notification = require('../models/Notification');
+const Settings = require('../models/Settings');
 const Product = require('../models/Product');
 const StockMovement = require('../models/StockMovement');
 const emailService = require('../services/email.service');
@@ -141,6 +142,11 @@ router.post('/create-order', requireCustomerOrAdminAuth, async (req, res) => {
         return res.status(403).json({ success: false, error: 'Forbidden' });
       }
       authoritativeAmount = Number(orderDoc.total ?? orderDoc.totalAmount ?? 0);
+    }
+
+    const globalSettings = await Settings.findOne({ type: 'global' }).lean();
+    if (globalSettings?.paymentGateway?.allowOnlinePayments === false) {
+      return res.status(400).json({ success: false, error: 'Online payments are currently disabled' });
     }
 
     if (!Number.isFinite(authoritativeAmount) || authoritativeAmount <= 0) {

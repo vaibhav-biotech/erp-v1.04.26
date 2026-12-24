@@ -67,6 +67,13 @@ export default function CheckoutPage() {
   const [courierPreference, setCourierPreference] = useState<'default' | 'custom'>('default');
   const [selectedCourierId, setSelectedCourierId] = useState('');
 
+  // Storefront Payment Methods Config (managed from Superadmin Payment Settings)
+  const [paymentMethodsConfig, setPaymentMethodsConfig] = useState({
+    codEnabled: true,
+    razorpayEnabled: true,
+    loaded: false,
+  });
+
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSubmitting = useRef(false);
 
@@ -109,6 +116,41 @@ export default function CheckoutPage() {
       }
     };
     fetchPartners();
+  }, []);
+
+  // Fetch enabled payment methods (Razorpay & COD)
+  useEffect(() => {
+    const fetchPaymentMethods = async () => {
+      try {
+        const response = await fetch(buildApiUrl('/api/settings/payment-methods'), {
+          headers: getApiHeaders(),
+        });
+        const json = await response.json();
+        if (response.ok && json.success && json.data) {
+          const codEnabled = json.data.codEnabled !== false;
+          const razorpayEnabled = Boolean(json.data.razorpayEnabled);
+          setPaymentMethodsConfig({ codEnabled, razorpayEnabled, loaded: true });
+          setFormData((prev) => {
+            if (prev.paymentMethod === 'COD' && !codEnabled) {
+              return { ...prev, paymentMethod: razorpayEnabled ? 'Razorpay' : '' };
+            }
+            if (prev.paymentMethod === 'Razorpay' && !razorpayEnabled) {
+              return { ...prev, paymentMethod: codEnabled ? 'COD' : '' };
+            }
+            if (!prev.paymentMethod) {
+              return { ...prev, paymentMethod: razorpayEnabled ? 'Razorpay' : codEnabled ? 'COD' : '' };
+            }
+            return prev;
+          });
+        } else {
+          setPaymentMethodsConfig((prev) => ({ ...prev, loaded: true }));
+        }
+      } catch (err) {
+        console.error('Failed to fetch payment method settings', err);
+        setPaymentMethodsConfig((prev) => ({ ...prev, loaded: true }));
+      }
+    };
+    fetchPaymentMethods();
   }, []);
 
   // Initialize form with customer data if logged in
@@ -187,6 +229,13 @@ export default function CheckoutPage() {
     if (!formData.state) return 'State is required';
     if (!/^\d{6}$/.test(formData.pincode)) return 'Pincode must be 6 digits';
     if (!/^\d{10}$/.test(formData.phone)) return 'Phone number must be 10 digits';
+    if (!formData.paymentMethod) return 'No payment method selected or available';
+    if (formData.paymentMethod === 'COD' && !paymentMethodsConfig.codEnabled) {
+      return 'Cash on Delivery (COD) is currently disabled';
+    }
+    if (formData.paymentMethod === 'Razorpay' && !paymentMethodsConfig.razorpayEnabled) {
+      return 'Razorpay online payment is currently unavailable';
+    }
     return null;
   };
 
@@ -761,43 +810,53 @@ export default function CheckoutPage() {
                         </>
                       )}
 
-                      <label className={`flex items-center p-4 border rounded-lg cursor-pointer transition-colors ${formData.paymentMethod === 'Razorpay' ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300'}`}>
-                        <input
-                          type="radio"
-                          name="paymentMethod"
-                          value="Razorpay"
-                          checked={formData.paymentMethod === 'Razorpay'}
-                          onChange={handleInputChange}
-                          className="w-4 h-4 text-black focus:ring-black"
-                        />
-                        <div className="ml-4 flex items-center gap-3">
-                          <div className="text-gray-500"><ShieldCheck size={18} /></div>
-                          <div>
+                      {paymentMethodsConfig.razorpayEnabled && (
+                        <label className={`flex items-center p-4 border rounded-lg cursor-pointer transition-colors ${formData.paymentMethod === 'Razorpay' ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                          <input
+                            type="radio"
+                            name="paymentMethod"
+                            value="Razorpay"
+                            checked={formData.paymentMethod === 'Razorpay'}
+                            onChange={handleInputChange}
+                            className="w-4 h-4 text-black focus:ring-black"
+                          />
+                          <div className="ml-4 flex items-center gap-3">
+                            <div className="text-gray-500"><ShieldCheck size={18} /></div>
+                            <div>
+                              <span className="font-montserrat text-sm text-black font-bold block">
+                                Pay via Razorpay
+                              </span>
+                              <span className="font-montserrat text-xs text-gray-500 mt-0.5 block">
+                                Credit/Debit Cards, UPI, NetBanking, Wallets
+                              </span>
+                            </div>
+                          </div>
+                        </label>
+                      )}
+
+                      {paymentMethodsConfig.codEnabled && (
+                        <label className={`flex items-center p-4 border rounded-lg cursor-pointer transition-colors ${formData.paymentMethod === 'COD' ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                          <input
+                            type="radio"
+                            name="paymentMethod"
+                            value="COD"
+                            checked={formData.paymentMethod === 'COD'}
+                            onChange={handleInputChange}
+                            className="w-4 h-4 text-black focus:ring-black"
+                          />
+                          <div className="ml-4 flex items-center gap-3">
                             <span className="font-montserrat text-sm text-black font-bold block">
-                              Pay via Razorpay
-                            </span>
-                            <span className="font-montserrat text-xs text-gray-500 mt-0.5 block">
-                              Credit/Debit Cards, UPI, NetBanking, Wallets
+                              Cash on Delivery (COD)
                             </span>
                           </div>
-                        </div>
-                      </label>
+                        </label>
+                      )}
 
-                      <label className={`flex items-center p-4 border rounded-lg cursor-pointer transition-colors ${formData.paymentMethod === 'COD' ? 'border-black bg-gray-50' : 'border-gray-200 hover:border-gray-300'}`}>
-                        <input
-                          type="radio"
-                          name="paymentMethod"
-                          value="COD"
-                          checked={formData.paymentMethod === 'COD'}
-                          onChange={handleInputChange}
-                          className="w-4 h-4 text-black focus:ring-black"
-                        />
-                        <div className="ml-4 flex items-center gap-3">
-                          <span className="font-montserrat text-sm text-black font-bold block">
-                            Cash on Delivery (COD)
-                          </span>
+                      {paymentMethodsConfig.loaded && !paymentMethodsConfig.codEnabled && !paymentMethodsConfig.razorpayEnabled && (
+                        <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm font-montserrat text-amber-800">
+                          No payment methods are currently enabled for checkout. Please contact store support.
                         </div>
-                      </label>
+                      )}
                     </div>
                   </motion.div>
 
@@ -815,7 +874,7 @@ export default function CheckoutPage() {
                   {/* Place Order Button */}
                   <button
                     onClick={handlePlaceOrder}
-                    disabled={loading}
+                    disabled={loading || (paymentMethodsConfig.loaded && !paymentMethodsConfig.codEnabled && !paymentMethodsConfig.razorpayEnabled)}
                     className="w-full bg-black text-white py-4 rounded-lg font-montserrat font-bold text-sm hover:bg-gray-900 transition disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     {loading ? (
