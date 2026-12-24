@@ -107,9 +107,16 @@ export default function StaffContactsTable({
 
   return (
     <div>
-      <p className="text-xs text-gray-500 mb-3">
-        Showing {from}–{to} of {totalCount.toLocaleString()}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 mb-3">
+        <p>
+          Showing {from}–{to} of <span className="font-semibold text-gray-900">{totalCount.toLocaleString()}</span> filtered contact{totalCount !== 1 ? 's' : ''}
+        </p>
+        {selectedIds.size > 0 && (
+          <span className="font-semibold text-blue-700 bg-blue-50 border border-blue-100 px-2.5 py-0.5 rounded-full">
+            {selectedIds.size.toLocaleString()} selected
+          </span>
+        )}
+      </div>
 
       <div className="overflow-x-auto -mx-1">
         <table className="w-full text-sm text-left min-w-[760px]">

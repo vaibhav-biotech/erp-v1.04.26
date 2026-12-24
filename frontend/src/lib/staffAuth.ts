@@ -14,6 +14,7 @@ import {
   type StaffUser,
 } from './staffMockData';
 import {
+  apiAddStaffTaskComment,
   apiCreateStaffMember,
   apiCreateStaffTask,
   apiFetchStaffAttendance,
@@ -26,6 +27,14 @@ import {
   apiUpsertStaffAttendance,
   type SafeStaffUser,
 } from './staffApi';
+
+export const STAFF_SYNC_EVENT = 'staff-data-synced';
+
+export function emitStaffSyncEvent() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(STAFF_SYNC_EVENT));
+  }
+}
 
 export interface StaffSession {
   user: Omit<StaffUser, 'password'>;
@@ -63,6 +72,25 @@ function setStaffToken(token: string) {
 
 function cacheStaffUsersFromServer(users: SafeStaffUser[]) {
   saveStaffUsers(users.map(safeUserToStaffUser));
+
+  // Keep the active session user fresh so newly assigned pages/channels appear without re-login
+  if (typeof window !== 'undefined') {
+    try {
+      const rawSession = localStorage.getItem(STORAGE_KEYS.session);
+      if (rawSession) {
+        const parsed = JSON.parse(rawSession) as StaffSession;
+        const freshSelf = users.find((u) => u.id === parsed?.user?.id);
+        if (freshSelf) {
+          localStorage.setItem(
+            STORAGE_KEYS.session,
+            JSON.stringify({ user: freshSelf })
+          );
+        }
+      }
+    } catch {
+      /* ignore session refresh error */
+    }
+  }
 }
 
 function seedStaffStorageIfNeeded() {
@@ -132,9 +160,10 @@ export async function syncStaffPortalDataFromServer(): Promise<boolean> {
   }
 }
 
-/** Sync users, tasks, and attendance from the server. */
+/** Sync users, tasks, attendance, contacts, and call logs from the server. */
 export async function syncStaffFolderFromServer(): Promise<void> {
   await Promise.all([syncStaffUsersFromServer(), syncStaffPortalDataFromServer()]);
+  emitStaffSyncEvent();
 }
 
 export function getStaffUsers(): StaffUser[] {
@@ -317,9 +346,14 @@ export function patchTask(
   if (idx === -1) return false;
 
   const next = [...tasks];
-  next[idx] = { ...next[idx], ...patch };
+  const completedAt =
+    patch.status === 'done'
+      ? next[idx].completedAt || new Date().toISOString()
+      : next[idx].completedAt;
+  next[idx] = { ...next[idx], ...patch, completedAt };
   saveTasks(next);
   pushTaskPatchToServer(id, patch);
+  emitStaffSyncEvent();
   return true;
 }
 
@@ -533,7 +567,36 @@ export function updateTaskDetails(
   if (token) {
     apiPatchStaffTask(token, id, patch).catch(() => {});
   }
+  emitStaffSyncEvent();
   return true;
+}
+
+export async function addTaskComment(
+  taskId: string,
+  text: string
+): Promise<{ ok: true; task: StaffTask } | { ok: false; error: string }> {
+  const trimmed = text.trim();
+  if (!trimmed) return { ok: false, error: 'Update message cannot be empty' };
+
+  const token = getStaffToken();
+  if (!token) {
+    return { ok: false, error: 'Session expired. Please log in again.' };
+  }
+
+  try {
+    const result = await apiAddStaffTaskComment(token, taskId, trimmed);
+    if (!result.ok) return result;
+
+    const updatedTasks = getTasks().map((t) => (t.id === taskId ? result.task : t));
+    saveTasks(updatedTasks);
+    emitStaffSyncEvent();
+    return { ok: true, task: result.task };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to post update',
+    };
+  }
 }
 
 export function getAttendance(): StaffAttendance[] {

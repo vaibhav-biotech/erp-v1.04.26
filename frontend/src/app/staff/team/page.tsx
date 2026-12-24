@@ -8,8 +8,16 @@ import StaffAssignStoresModal from '@/components/staff/StaffAssignStoresModal';
 import StaffMarkAttendanceModal from '@/components/staff/StaffMarkAttendanceModal';
 import StaffPerformanceBoard from '@/components/staff/StaffPerformanceBoard';
 import StaffChannelsModal from '@/components/staff/StaffChannelsModal';
+import StaffContactStatusAnalytics from '@/components/staff/StaffContactStatusAnalytics';
 import { StaffPanel, StaffSectionTitle } from '@/components/staff/StaffShell';
-import { getStaffSession, getStaffUsers, getTasks, fetchFreshTasksFromServer } from '@/lib/staffAuth';
+import {
+  getStaffSession,
+  getStaffUsers,
+  getTasks,
+  fetchFreshTasksFromServer,
+  STAFF_SYNC_EVENT,
+} from '@/lib/staffAuth';
+import { getCallLogs, getContacts } from '@/lib/staffContacts';
 import { JOB_ROLE_LABELS, type StaffUser, type StaffTask } from '@/lib/staffMockData';
 
 export default function StaffTeamPage() {
@@ -21,6 +29,8 @@ export default function StaffTeamPage() {
     getStaffUsers().filter((u) => u.role === 'staff')
   );
   const [tasks, setTasks] = useState<StaffTask[]>(() => getTasks());
+  const [contacts, setContacts] = useState(() => getContacts());
+  const [callLogs, setCallLogs] = useState(() => getCallLogs());
   const [showCreate, setShowCreate] = useState(false);
   const [showChannelsModal, setShowChannelsModal] = useState(false);
   const [markFor, setMarkFor] = useState<StaffUser | null>(null);
@@ -29,11 +39,21 @@ export default function StaffTeamPage() {
 
   const reload = useCallback(() => {
     setMembers(getStaffUsers().filter((u) => u.role === 'staff'));
+    setContacts(getContacts());
+    setCallLogs(getCallLogs());
     fetchFreshTasksFromServer().then((fresh) => setTasks(fresh));
   }, []);
 
   useEffect(() => {
     fetchFreshTasksFromServer().then((fresh) => setTasks(fresh));
+    const onSynced = () => {
+      setMembers(getStaffUsers().filter((u) => u.role === 'staff'));
+      setTasks(getTasks());
+      setContacts(getContacts());
+      setCallLogs(getCallLogs());
+    };
+    window.addEventListener(STAFF_SYNC_EVENT, onSynced);
+    return () => window.removeEventListener(STAFF_SYNC_EVENT, onSynced);
   }, []);
 
   return (
@@ -87,15 +107,22 @@ export default function StaffTeamPage() {
         )}
       </div>
 
-      {/* Tab 1: Staff Performance Board */}
+      {/* Tab 1: Staff Performance Board + Per-Staff Contact Analytics */}
       {activeTab === 'leaderboard' && (
-        <StaffPerformanceBoard
-          members={members}
-          tasks={tasks}
-          onViewMemberTasks={(memberId) => {
-            router.push(`/staff/calendar?assignee=${memberId}`);
-          }}
-        />
+        <div className="space-y-6">
+          <StaffPerformanceBoard
+            members={members}
+            tasks={tasks}
+            onViewMemberTasks={(memberId) => {
+              router.push(`/staff/calendar?assignee=${memberId}`);
+            }}
+          />
+          <StaffContactStatusAnalytics
+            period="monthly"
+            contacts={contacts}
+            callLogs={callLogs}
+          />
+        </div>
       )}
 
       {/* Tab 2: Team Roster Table */}

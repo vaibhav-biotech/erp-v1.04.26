@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { getStaffSession, syncStaffFolderFromServer, type StaffSession } from '@/lib/staffAuth';
+import {
+  getStaffSession,
+  STAFF_SYNC_EVENT,
+  syncStaffFolderFromServer,
+  type StaffSession,
+} from '@/lib/staffAuth';
 import StaffSidebar from './StaffSidebar';
 import StaffBottomNav from './StaffBottomNav';
 import StaffTopBar from './StaffTopBar';
@@ -19,16 +24,33 @@ export default function StaffDashboardLayout({ children }: { children: React.Rea
       router.replace('/staff/login');
       return;
     }
-    const sync = () => void syncStaffFolderFromServer();
+
+    const sync = () => {
+      void syncStaffFolderFromServer();
+    };
+    const handleSynced = () => {
+      const latest = getStaffSession();
+      if (latest) setSession(latest);
+    };
+    const handleFocus = () => {
+      sync();
+    };
+
     sync();
-    const poll = window.setInterval(sync, 3000);
+    const poll = window.setInterval(sync, 8000);
+    window.addEventListener(STAFF_SYNC_EVENT, handleSynced);
+    window.addEventListener('focus', handleFocus);
+
     const id = window.setTimeout(() => {
       setSession(s);
       setReady(true);
     }, 0);
+
     return () => {
       window.clearTimeout(id);
       window.clearInterval(poll);
+      window.removeEventListener(STAFF_SYNC_EVENT, handleSynced);
+      window.removeEventListener('focus', handleFocus);
     };
   }, [router, pathname]);
 

@@ -1,7 +1,13 @@
 'use client';
 
 import * as XLSX from 'xlsx';
-import { getActiveStaffMembers, getStaffMemberById, getStaffUsers, getStaffToken } from './staffAuth';
+import {
+  emitStaffSyncEvent,
+  getActiveStaffMembers,
+  getStaffMemberById,
+  getStaffToken,
+  getStaffUsers,
+} from './staffAuth';
 import {
   apiFetchStaffContacts,
   apiFetchStaffCallLogs,
@@ -210,8 +216,11 @@ export function createCallLog(input: {
 
   const token = getStaffToken();
   if (token) {
-    apiCreateStaffCallLog(token, log).catch(() => {});
+    apiCreateStaffCallLog(token, log)
+      .then(() => emitStaffSyncEvent())
+      .catch(() => {});
   }
+  emitStaffSyncEvent();
 
   return log;
 }
@@ -223,6 +232,7 @@ export function updateContactStatus(contactId: string, status: ContactStatus) {
   if (token) {
     apiPatchStaffContact(token, contactId, { status }).catch(() => {});
   }
+  emitStaffSyncEvent();
 }
 
 export function reassignContact(contactId: string, assignedToId: string) {
@@ -234,6 +244,7 @@ export function reassignContact(contactId: string, assignedToId: string) {
   if (token) {
     apiPatchStaffContact(token, contactId, { assignedToId }).catch(() => {});
   }
+  emitStaffSyncEvent();
 }
 
 export function reassignContactsBulk(contactIds: string[], assignedToId: string) {
@@ -246,6 +257,7 @@ export function reassignContactsBulk(contactIds: string[], assignedToId: string)
   if (token) {
     apiBulkAssignStaffContacts(token, contactIds, assignedToId).catch(() => {});
   }
+  emitStaffSyncEvent();
 }
 
 export function updateContact(
@@ -260,6 +272,7 @@ export function updateContact(
   if (token) {
     apiPatchStaffContact(token, contactId, updates).catch(() => {});
   }
+  emitStaffSyncEvent();
 }
 
 export function createContact(input: {
@@ -387,63 +400,170 @@ export async function parseBulkFile(file: File): Promise<BulkParseResult> {
   }
 }
 
-export function importContactsBulk(
+export interface BulkImportPreviewItem {
+  rowNumber: number;
+  row: BulkRow;
+  normalizedPhone: string;
+  assignedToId: string;
+  assignedToName: string;
+}
+
+export interface BulkImportDuplicateItem {
+  rowNumber: number;
+  name: string;
+  phone: string;
+  reason: string;
+}
+
+export interface BulkImportPreview {
+  toImport: BulkImportPreviewItem[];
+  duplicates: BulkImportDuplicateItem[];
+  warnings: string[];
+}
+
+export function previewBulkImport(
   rows: BulkRow[],
   defaultAssignedToId: string,
   options?: { staffOnlyAssignSelf?: boolean }
-): { imported: number; skipped: number; errors: string[] } {
+): BulkImportPreview {
   const existing = getContacts();
   const phones = new Set(existing.map((c) => normalizePhone(c.phone)));
   const users = getStaffUsers();
-  const toAdd: StaffContact[] = [];
-  const errors: string[] = [];
-  let skipped = 0;
+  const toImport: BulkImportPreviewItem[] = [];
+  const duplicates: BulkImportDuplicateItem[] = [];
+  const warnings: string[] = [];
 
   rows.forEach((row, i) => {
+    const rowNumber = i + 2;
     const phone = normalizePhone(row.phone);
-    if (phones.has(phone)) {
-      skipped++;
-      const dup =
-        existing.find((c) => normalizePhone(c.phone) === phone) ||
-        toAdd.find((c) => normalizePhone(c.phone) === phone);
-      if (dup) {
-        errors.push(`Row ${i + 1}: ${duplicatePhoneMessage(dup)}`);
-      } else {
-        errors.push(`Row ${i + 1}: duplicate phone in this file`);
-      }
+    if (!phone || phone.replace(/\D/g, '').length < 10) {
+      duplicates.push({
+        rowNumber,
+        name: row.name,
+        phone: row.phone,
+        reason: 'Invalid phone number (needs at least 10 digits)',
+      });
       return;
     }
+
+    if (phones.has(phone)) {
+      const existingDup = existing.find((c) => normalizePhone(c.phone) === phone);
+      duplicates.push({
+        rowNumber,
+        name: row.name,
+        phone,
+        reason: existingDup
+          ? duplicatePhoneMessage(existingDup)
+          : 'Duplicate phone repeated inside this file',
+      });
+      return;
+    }
+
     let assignedToId = defaultAssignedToId;
     if (!options?.staffOnlyAssignSelf && row.assignedUsername) {
       const u = users.find(
         (x) => x.username.toLowerCase() === row.assignedUsername!.toLowerCase()
       );
-      if (u && u.role === 'staff' && u.active) assignedToId = u.id;
-      else errors.push(`Row ${i + 1}: unknown username "${row.assignedUsername}"`);
+      if (u && u.role === 'staff' && u.active) {
+        assignedToId = u.id;
+      } else {
+        warnings.push(
+          `Row ${rowNumber}: unknown/inactive username "${row.assignedUsername}" — using default assignee`
+        );
+      }
     }
+
     phones.add(phone);
-    toAdd.push({
-      id: `c-${Date.now()}-${i}`,
-      name: row.name.trim(),
-      phone,
-      email: row.email,
-      city: row.city,
-      notes: row.notes,
-      status: 'new',
+    toImport.push({
+      rowNumber,
+      row,
+      normalizedPhone: phone,
       assignedToId,
-      createdAt: new Date().toISOString().slice(0, 10),
-      source: 'bulk_upload',
+      assignedToName: getStaffName(assignedToId),
     });
   });
 
-  saveContacts([...toAdd, ...existing]);
+  return { toImport, duplicates, warnings };
+}
 
-  const token = getStaffToken();
-  if (token && toAdd.length > 0) {
-    apiBulkImportStaffContacts(token, toAdd).catch(() => {});
+export async function importContactsBulk(
+  rows: BulkRow[],
+  defaultAssignedToId: string,
+  options?: { staffOnlyAssignSelf?: boolean }
+): Promise<{ ok: boolean; imported: number; skipped: number; errors: string[]; error?: string }> {
+  const preview = previewBulkImport(rows, defaultAssignedToId, options);
+  const existing = getContacts();
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const baseTs = Date.now();
+
+  const toAdd: StaffContact[] = preview.toImport.map((item, i) => ({
+    id: `c-${baseTs}-${i}`,
+    name: item.row.name.trim(),
+    phone: item.normalizedPhone,
+    email: item.row.email,
+    city: item.row.city,
+    notes: item.row.notes,
+    status: 'new',
+    assignedToId: item.assignedToId,
+    createdAt: todayStr,
+    source: 'bulk_upload',
+  }));
+
+  const errors = [
+    ...preview.warnings,
+    ...preview.duplicates.map((d) => `Row ${d.rowNumber}: ${d.reason}`),
+  ];
+
+  if (toAdd.length === 0) {
+    return {
+      ok: true,
+      imported: 0,
+      skipped: preview.duplicates.length,
+      errors,
+    };
   }
 
-  return { imported: toAdd.length, skipped, errors };
+  const token = getStaffToken();
+  if (token) {
+    try {
+      const apiRes = await apiBulkImportStaffContacts(token, toAdd);
+      if (!apiRes.ok) {
+        return {
+          ok: false,
+          imported: 0,
+          skipped: preview.duplicates.length,
+          errors,
+          error: apiRes.error || 'Server rejected bulk import',
+        };
+      }
+      await syncStaffContactsDataFromServer(token);
+      emitStaffSyncEvent();
+      return {
+        ok: true,
+        imported: toAdd.length,
+        skipped: preview.duplicates.length,
+        errors,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        imported: 0,
+        skipped: preview.duplicates.length,
+        errors,
+        error: err instanceof Error ? err.message : 'Network error during bulk import',
+      };
+    }
+  }
+
+  saveContacts([...toAdd, ...existing]);
+  emitStaffSyncEvent();
+
+  return {
+    ok: true,
+    imported: toAdd.length,
+    skipped: preview.duplicates.length,
+    errors,
+  };
 }
 
 export function formatCallDateTime(iso: string) {

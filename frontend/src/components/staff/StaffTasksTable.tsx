@@ -8,12 +8,13 @@ import {
   type TaskPriority,
 } from '@/lib/staffMockData';
 import { getActiveStaffMembers, getStaffMemberById } from '@/lib/staffAuth';
-import { FiClock, FiAlertCircle } from 'react-icons/fi';
+import { FiClock } from 'react-icons/fi';
 
 interface StaffTasksTableProps {
   tasks: StaffTask[];
   onStatusChange?: (id: string, status: TaskStatus) => void;
   onReassign?: (id: string, assigneeId: string) => void;
+  onSelectTask?: (task: StaffTask) => void;
   showAssignee?: boolean;
   showCreatedBy?: boolean;
   allowReassign?: boolean;
@@ -36,6 +37,7 @@ export default function StaffTasksTable({
   tasks,
   onStatusChange,
   onReassign,
+  onSelectTask,
   showAssignee,
   showCreatedBy,
   allowReassign,
@@ -61,6 +63,7 @@ export default function StaffTasksTable({
             {showCreatedBy && <th className="py-3 px-2 font-medium">Created by</th>}
             {onStatusChange && <th className="py-3 px-2 font-medium">Update Status</th>}
             {allowReassign && onReassign && <th className="py-3 px-2 font-medium">Reassign</th>}
+            {onSelectTask && <th className="py-3 px-2 font-medium">Details</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-50">
@@ -68,12 +71,23 @@ export default function StaffTasksTable({
             const assignee = getStaffMemberById(task.assigneeId);
             const creator = getStaffMemberById(task.createdById);
             const isOverdue = task.status !== 'done' && task.scheduledDate < today;
+            const commentCount = task.comments?.length ?? 0;
 
             return (
               <tr key={task.id} className="hover:bg-gray-50/80 transition-colors">
                 <td className="py-3 px-2 font-medium text-gray-900 max-w-[240px]">
                   <div className="flex flex-col">
-                    <span className="truncate font-semibold">{task.title}</span>
+                    {onSelectTask ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectTask(task)}
+                        className="text-left truncate font-semibold hover:underline"
+                      >
+                        {task.title}
+                      </button>
+                    ) : (
+                      <span className="truncate font-semibold">{task.title}</span>
+                    )}
                     {task.description && (
                       <span className="text-xs text-gray-500 truncate">{task.description}</span>
                     )}
@@ -161,6 +175,18 @@ export default function StaffTasksTable({
                         </option>
                       ))}
                     </select>
+                  </td>
+                )}
+
+                {onSelectTask && (
+                  <td className="py-3 px-2 whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => onSelectTask(task)}
+                      className="text-xs font-medium px-2.5 py-1.5 rounded-xl border border-gray-200 hover:bg-gray-100 text-gray-800"
+                    >
+                      Updates{commentCount > 0 ? ` (${commentCount})` : ''}
+                    </button>
                   </td>
                 )}
               </tr>

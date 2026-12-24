@@ -26,12 +26,14 @@ export default function StaffPerformanceBoard({
   const currentMonthStr = useMemo(() => todayStr.slice(0, 7), [todayStr]);
 
   const calls = useMemo(() => {
+    void tasks;
+    void members;
     try {
       return getCallLogs();
     } catch {
       return [];
     }
-  }, []);
+  }, [tasks, members]);
 
   // Filter tasks by selected timeframe
   const filteredTasks = useMemo(() => {

@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import StaffAddContactModal from '@/components/staff/StaffAddContactModal';
 import StaffBulkUploadModal from '@/components/staff/StaffBulkUploadModal';
+import StaffCallLogsFeed from '@/components/staff/StaffCallLogsFeed';
 import StaffContactDetailModal from '@/components/staff/StaffContactDetailModal';
+import StaffContactStatusAnalytics from '@/components/staff/StaffContactStatusAnalytics';
 import StaffEditContactModal from '@/components/staff/StaffEditContactModal';
 import StaffBulkAssignModal from '@/components/staff/StaffBulkAssignModal';
 import StaffContactsAnalytics from '@/components/staff/StaffContactsAnalytics';
@@ -11,7 +13,12 @@ import StaffContactsTable from '@/components/staff/StaffContactsTable';
 import StaffLeadPipelineBoard from '@/components/staff/StaffLeadPipelineBoard';
 import StaffLogCallModal from '@/components/staff/StaffLogCallModal';
 import { StaffPanel, StaffSectionTitle } from '@/components/staff/StaffShell';
-import { getActiveStaffMembers, getStaffSession, getStaffToken } from '@/lib/staffAuth';
+import {
+  getActiveStaffMembers,
+  getStaffSession,
+  getStaffToken,
+  STAFF_SYNC_EVENT,
+} from '@/lib/staffAuth';
 import {
   CONTACT_STATUS_FILTER_OPTIONS,
   getPeriodStart,
@@ -29,7 +36,7 @@ import {
   syncStaffContactsDataFromServer,
   updateContact,
 } from '@/lib/staffContacts';
-import type { ContactStatus, StaffContact } from '@/lib/staffMockData';
+import type { ContactStatus, StaffCallLog, StaffContact } from '@/lib/staffMockData';
 
 function scopeContacts(
   contacts: StaffContact[],
@@ -49,8 +56,9 @@ export default function StaffContactsPage() {
   const userId = session?.user.id ?? '';
   const isAdmin = session?.user.role === 'staff_admin';
 
-  const [contacts, setContacts] = useState(() => getContacts());
-  const [viewMode, setViewMode] = useState<'table' | 'pipeline'>('table');
+  const [contacts, setContacts] = useState<StaffContact[]>(() => getContacts());
+  const [callLogs, setCallLogs] = useState<StaffCallLog[]>(() => getCallLogs());
+  const [viewMode, setViewMode] = useState<'table' | 'pipeline' | 'logs'>('table');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ContactStatus | 'all'>('all');
   const [sort, setSort] = useState<ContactSortKey>('last_call_desc');
@@ -66,33 +74,66 @@ export default function StaffContactsPage() {
   const [showBulkAssign, setShowBulkAssign] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const reload = useCallback(() => {
+  const refreshFromCache = useCallback((clearSelection = false) => {
     setContacts(getContacts());
-    setSelectedIds(new Set());
+    setCallLogs(getCallLogs());
+    if (clearSelection) {
+      setSelectedIds(new Set());
+    }
   }, []);
+
+  const reload = useCallback(() => {
+    refreshFromCache(true);
+  }, [refreshFromCache]);
 
   useEffect(() => {
     const token = getStaffToken();
     if (token) {
       syncStaffContactsDataFromServer(token).then((ok) => {
-        if (ok) reload();
+        if (ok) refreshFromCache(false);
       });
     }
-  }, [reload]);
+
+    const onSynced = () => refreshFromCache(false);
+    window.addEventListener(STAFF_SYNC_EVENT, onSynced);
+    return () => window.removeEventListener(STAFF_SYNC_EVENT, onSynced);
+  }, [refreshFromCache]);
 
   const handleChangeStatus = async (contact: StaffContact, newStatus: ContactStatus) => {
-    await updateContact(contact.id, { status: newStatus });
-    reload();
+    updateContact(contact.id, { status: newStatus });
+    refreshFromCache(false);
   };
 
-  const statsMap = useMemo(() => getContactStatsMap(), [contacts]);
-  const callLogs = useMemo(() => getCallLogs(), [contacts]);
-  const staffOptions = useMemo(() => getActiveStaffMembers(), []);
+  const statsMap = useMemo(() => {
+    void callLogs;
+    return getContactStatsMap();
+  }, [callLogs]);
+
+  const staffOptions = useMemo(() => {
+    void contacts;
+    return getActiveStaffMembers();
+  }, [contacts]);
 
   const scoped = useMemo(
     () => scopeContacts(contacts, isAdmin, userId, assigneeFilter),
     [contacts, isAdmin, userId, assigneeFilter]
   );
+
+  // Per-status counts within the current staff scope (for filter dropdown counts)
+  const statusCounts = useMemo(() => {
+    const counts: Record<ContactStatus | 'all', number> = {
+      all: scoped.length,
+      new: 0,
+      contacted: 0,
+      callback: 0,
+      interested: 0,
+      not_interested: 0,
+    };
+    for (const c of scoped) {
+      counts[c.status] = (counts[c.status] || 0) + 1;
+    }
+    return counts;
+  }, [scoped]);
 
   const analytics = useMemo(() => {
     const periodStart = getPeriodStart(analyticsPeriod).toISOString();
@@ -143,6 +184,17 @@ export default function StaffContactsPage() {
     return sortContacts(rows, sort);
   }, [scoped, statusFilter, search, sort, statsMap]);
 
+  // Keep selectedIds scoped strictly to currently filtered contacts
+  const activeSelectedIds = useMemo(() => {
+    if (selectedIds.size === 0) return selectedIds;
+    const allowed = new Set(filtered.map((c) => c.id));
+    const next = new Set<string>();
+    selectedIds.forEach((id) => {
+      if (allowed.has(id)) next.add(id);
+    });
+    return next;
+  }, [selectedIds, filtered]);
+
   const totalCount = filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -151,14 +203,30 @@ export default function StaffContactsPage() {
     return filtered.slice(start, start + pageSize);
   }, [filtered, safePage, pageSize]);
 
+  const scopedLogsCount = useMemo(
+    () => (isAdmin ? callLogs.length : callLogs.filter((l) => l.staffId === userId).length),
+    [callLogs, isAdmin, userId]
+  );
+
+  const hasActiveFilters =
+    statusFilter !== 'all' || search.trim().length > 0 || (isAdmin && assigneeFilter !== 'all');
+
   const resetPage = () => setPage(1);
 
+  const handleClearFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
+    setAssigneeFilter('all');
+    setSelectedIds(new Set());
+    resetPage();
+  };
+
   const handleToggleSelect = (id: string | 'all') => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
+    setSelectedIds(() => {
+      const next = new Set(activeSelectedIds);
       if (id === 'all') {
         const allOnPage = pageRows.map((r) => r.id);
-        const allSelected = allOnPage.every((rid) => next.has(rid));
+        const allSelected = allOnPage.length > 0 && allOnPage.every((rid) => next.has(rid));
         if (allSelected) {
           allOnPage.forEach((rid) => next.delete(rid));
         } else {
@@ -170,6 +238,10 @@ export default function StaffContactsPage() {
       }
       return next;
     });
+  };
+
+  const handleSelectAllFiltered = () => {
+    setSelectedIds(new Set(filtered.map((c) => c.id)));
   };
 
   const handleSort = (column: 'name' | 'last_call' | 'calls' | 'status' | 'created') => {
@@ -187,13 +259,22 @@ export default function StaffContactsPage() {
         pendingCallback={analytics.pendingCallback}
       />
 
+      {/* Read-only per-staff contact assignment & status analytics for Admin */}
+      {isAdmin && (
+        <StaffContactStatusAnalytics
+          period={analyticsPeriod}
+          contacts={contacts}
+          callLogs={callLogs}
+        />
+      )}
+
       <StaffPanel className="p-3 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <div>
             <StaffSectionTitle>{isAdmin ? 'All contacts' : 'My call list'}</StaffSectionTitle>
             <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
               {isAdmin
-                ? 'All staff contacts — sort columns · last call & status'
+                ? 'All staff contacts — sort columns · last call, status & call logs'
                 : 'Your assigned contacts — each phone number is unique across the team'}
             </p>
           </div>
@@ -208,7 +289,7 @@ export default function StaffContactsPage() {
                     : 'text-gray-600 hover:text-gray-900'
                 }`}
               >
-                📋 Table View
+                📋 Table ({totalCount})
               </button>
               <button
                 type="button"
@@ -219,16 +300,27 @@ export default function StaffContactsPage() {
                     : 'text-gray-600 hover:text-gray-900'
                 }`}
               >
-                📊 Pipeline Board
+                📊 Pipeline
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('logs')}
+                className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
+                  viewMode === 'logs'
+                    ? 'bg-white text-gray-900 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                📞 Call Logs ({scopedLogsCount})
               </button>
             </div>
-            {isAdmin && selectedIds.size > 0 && (
+            {isAdmin && activeSelectedIds.size > 0 && (
               <button
                 type="button"
                 onClick={() => setShowBulkAssign(true)}
                 className="text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-2xl"
               >
-                Bulk Assign ({selectedIds.size})
+                Bulk Assign ({activeSelectedIds.size})
               </button>
             )}
             <button
@@ -250,68 +342,126 @@ export default function StaffContactsPage() {
           </div>
         </div>
 
-        <div className="space-y-3 mb-4">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              resetPage();
-            }}
-            placeholder="Search name, phone, city, email…"
-            className="w-full border border-gray-200 rounded-2xl px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-gray-400"
-          />
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            <select
-              value={statusFilter}
+        {viewMode !== 'logs' && (
+          <div className="space-y-3 mb-4">
+            <input
+              type="search"
+              value={search}
               onChange={(e) => {
-                setStatusFilter(e.target.value as ContactStatus | 'all');
+                setSearch(e.target.value);
                 resetPage();
               }}
-              className="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white outline-none focus:ring-2 focus:ring-gray-400"
-            >
-              {CONTACT_STATUS_FILTER_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              placeholder="Search name, phone, city, email…"
+              className="w-full border border-gray-200 rounded-2xl px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-gray-400"
+            />
 
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value) as (typeof PAGE_SIZE_OPTIONS)[number]);
-                resetPage();
-              }}
-              className="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white outline-none focus:ring-2 focus:ring-gray-400"
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n} / page
-                </option>
-              ))}
-            </select>
-
-            {isAdmin && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <select
-                value={assigneeFilter}
+                value={statusFilter}
                 onChange={(e) => {
-                  setAssigneeFilter(e.target.value);
+                  setStatusFilter(e.target.value as ContactStatus | 'all');
                   resetPage();
                 }}
-                className="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white outline-none focus:ring-2 focus:ring-gray-400 col-span-2 sm:col-span-1"
+                className="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white outline-none focus:ring-2 focus:ring-gray-400"
               >
-                <option value="all">All staff</option>
-                {staffOptions.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
+                {CONTACT_STATUS_FILTER_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label} ({statusCounts[o.value] ?? 0})
                   </option>
                 ))}
               </select>
-            )}
+
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value) as (typeof PAGE_SIZE_OPTIONS)[number]);
+                  resetPage();
+                }}
+                className="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white outline-none focus:ring-2 focus:ring-gray-400"
+              >
+                {PAGE_SIZE_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} / page
+                  </option>
+                ))}
+              </select>
+
+              {isAdmin && (
+                <select
+                  value={assigneeFilter}
+                  onChange={(e) => {
+                    setAssigneeFilter(e.target.value);
+                    resetPage();
+                  }}
+                  className="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white outline-none focus:ring-2 focus:ring-gray-400 col-span-2 sm:col-span-1"
+                >
+                  <option value="all">All staff ({contacts.length})</option>
+                  {staffOptions.map((m) => {
+                    const count = contacts.filter((c) => c.assignedToId === m.id).length;
+                    return (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({count})
+                      </option>
+                    );
+                  })}
+                </select>
+              )}
+            </div>
+
+            {/* Live Filter & Selection Summary Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-gray-50 border border-gray-100 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-gray-700">
+                <span>
+                  Filtered contacts:{' '}
+                  <strong className="text-gray-900">{totalCount.toLocaleString()}</strong>
+                  {' '}of{' '}
+                  <strong className="text-gray-900">{scoped.length.toLocaleString()}</strong>
+                </span>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleClearFilters}
+                    className="text-blue-700 hover:underline font-medium"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`px-2.5 py-1 rounded-full font-semibold ${
+                    activeSelectedIds.size > 0
+                      ? 'bg-blue-100 text-blue-800'
+                      : 'bg-gray-200/70 text-gray-600'
+                  }`}
+                >
+                  Selected: {activeSelectedIds.size.toLocaleString()}
+                </span>
+                {viewMode === 'table' &&
+                  totalCount > 0 &&
+                  activeSelectedIds.size < totalCount && (
+                    <button
+                      type="button"
+                      onClick={handleSelectAllFiltered}
+                      className="text-gray-800 bg-white border border-gray-200 hover:bg-gray-100 px-2.5 py-1 rounded-lg font-medium"
+                    >
+                      Select all {totalCount.toLocaleString()} matching filter
+                    </button>
+                  )}
+                {activeSelectedIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds(new Set())}
+                    className="text-gray-600 hover:text-gray-900 underline"
+                  >
+                    Clear selection
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
+        )}
 
         {viewMode === 'table' ? (
           <StaffContactsTable
@@ -325,11 +475,11 @@ export default function StaffContactsPage() {
             onPageChange={setPage}
             onView={setViewContact}
             onLogCall={setLogContact}
-            selectedIds={selectedIds}
+            selectedIds={activeSelectedIds}
             onToggleSelect={handleToggleSelect}
             onEdit={setEditContact}
           />
-        ) : (
+        ) : viewMode === 'pipeline' ? (
           <StaffLeadPipelineBoard
             contacts={filtered}
             isAdmin={isAdmin}
@@ -337,6 +487,14 @@ export default function StaffContactsPage() {
             onLogCall={setLogContact}
             onEdit={setEditContact}
             onChangeStatus={handleChangeStatus}
+          />
+        ) : (
+          <StaffCallLogsFeed
+            logs={callLogs}
+            contacts={contacts}
+            isAdmin={isAdmin}
+            userId={userId}
+            onViewContact={setViewContact}
           />
         )}
       </StaffPanel>
@@ -391,7 +549,7 @@ export default function StaffContactsPage() {
 
       {showBulkAssign && (
         <StaffBulkAssignModal
-          contactIds={Array.from(selectedIds)}
+          contactIds={Array.from(activeSelectedIds)}
           onClose={() => setShowBulkAssign(false)}
           onAssigned={reload}
         />
