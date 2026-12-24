@@ -176,7 +176,7 @@ export default function ProductGridCard({ product }: ProductGridCardProps) {
               e.preventDefault();
               setIsWishlisted(!isWishlisted);
             }}
-            className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white shadow-md flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+            className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/95 shadow-md flex items-center justify-center opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity"
           >
             <FiHeart
               size={16}

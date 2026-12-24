@@ -400,14 +400,14 @@ export default function PublicNavbar() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.35, ease: 'easeOut' }}
-              className="text-center px-12 sm:px-32"
+              className="text-center px-3 sm:px-32 leading-snug"
             >
               {currentNotification.message}
             </motion.div>
           </AnimatePresence>
 
-          {/* Social Links */}
-          <div className="absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-3">
+          {/* Social Links (desktop/tablet to prevent overlapping mobile promo text) */}
+          <div className="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 items-center gap-3">
             <a href={currentNotification.socialLinks?.facebook || '#'} target={currentNotification.socialLinks?.facebook ? "_blank" : "_self"} rel="noopener noreferrer" className="hover:opacity-75 transition-opacity" aria-label="Facebook">
               <FaFacebookF size={14} />
             </a>
@@ -421,8 +421,8 @@ export default function PublicNavbar() {
         </div>
       )}
 
-      <nav className="bg-white">
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
+      <nav className="bg-white relative border-b border-gray-100">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4">
         <div className="flex justify-between items-center">
           {/* Logo */}
           <Link href="/" className="text-black flex items-center whitespace-nowrap">
@@ -558,55 +558,89 @@ export default function PublicNavbar() {
           </div>
         </div>
 
-        {/* Mobile Menu - Categories (Fixed Overlay Drawer) */}
+        {/* Mobile Menu - Categories (Anchored Cleanly Below Header) */}
         <AnimatePresence>
           {mobileMenuOpen && (
             <motion.div 
-              className={`fixed ${hasNotificationBar ? 'top-24' : 'top-16'} left-0 right-0 h-[100dvh] pb-24 bg-white z-40 lg:hidden overflow-y-auto shadow-xl`}
-              initial={{ opacity: 0, y: -20 }}
+              className="absolute top-full left-0 right-0 max-h-[calc(100dvh-5rem)] pb-10 bg-white z-40 lg:hidden overflow-y-auto shadow-xl border-t border-gray-100"
+              initial={{ opacity: 0, y: -12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              transition={{ duration: 0.3, ease: 'easeOut' }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.25, ease: 'easeOut' }}
             >
               <div className="pb-4 bg-white">
                 {loading ? (
                   <span className="text-gray-600 block px-4 py-4 bg-white">Loading...</span>
                 ) : (
-                  categories.map((category) => (
-                    <div key={category._id} className="py-3 border-b border-gray-100 bg-white">
-                      <button 
-                        onClick={() => setExpandedCategory(expandedCategory === category._id ? null : category._id)}
-                        className="text-black font-medium text-left w-full px-4 flex items-center justify-between hover:bg-gray-50 transition-colors"
-                  >
-                    <span>{category.name}</span>
-                    {category.subcategories.length > 0 && (
-                      <FiChevronDown 
-                        className={`transition-transform ${expandedCategory === category._id ? 'rotate-180' : ''}`}
-                        size={18}
-                      />
-                    )}
-                  </button>
-                  
-                  {expandedCategory === category._id && category.subcategories.length > 0 && (
-                    <div className="pl-4 space-y-2 mt-2">
-                      {category.subcategories.map((sub, idx) => (
-                        <Link
-                          key={idx}
-                          href={`/products/${sub.slug}`}
-                          className="block text-black text-sm hover:text-gray-700 transition-colors bg-white hover:bg-gray-50 px-3 py-2"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            setExpandedCategory(null);
-                          }}
-                        >
-                          {sub.name}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))
-            )}
+                  categories.map((category) => {
+                    const catSlug = category.name.toLowerCase().replace(/\s+/g, '-');
+                    const hasSubs = category.subcategories.length > 0;
+                    return (
+                      <div key={category._id} className="py-2.5 border-b border-gray-100 bg-white">
+                        {hasSubs ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedCategory(
+                                  expandedCategory === category._id ? null : category._id
+                                )
+                              }
+                              className="text-black font-medium text-left w-full px-4 py-1 flex items-center justify-between hover:bg-gray-50 transition-colors"
+                            >
+                              <span>{category.name}</span>
+                              <FiChevronDown
+                                className={`transition-transform ${
+                                  expandedCategory === category._id ? 'rotate-180' : ''
+                                }`}
+                                size={18}
+                              />
+                            </button>
+
+                            {expandedCategory === category._id && (
+                              <div className="pl-5 pr-4 space-y-1 mt-1.5">
+                                <Link
+                                  href={`/products/${catSlug}`}
+                                  className="block text-green-700 font-semibold text-sm hover:bg-green-50 rounded-md px-3 py-2 transition-colors"
+                                  onClick={() => {
+                                    setMobileMenuOpen(false);
+                                    setExpandedCategory(null);
+                                  }}
+                                >
+                                  All {category.name}
+                                </Link>
+                                {category.subcategories.map((sub, idx) => (
+                                  <Link
+                                    key={idx}
+                                    href={`/products/${sub.slug}`}
+                                    className="block text-gray-800 text-sm hover:text-black transition-colors bg-white hover:bg-gray-50 rounded-md px-3 py-2"
+                                    onClick={() => {
+                                      setMobileMenuOpen(false);
+                                      setExpandedCategory(null);
+                                    }}
+                                  >
+                                    {sub.name}
+                                  </Link>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <Link
+                            href={`/products/${catSlug}`}
+                            className="block text-black font-medium px-4 py-1 hover:bg-gray-50 transition-colors"
+                            onClick={() => {
+                              setMobileMenuOpen(false);
+                              setExpandedCategory(null);
+                            }}
+                          >
+                            {category.name}
+                          </Link>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
             
             {/* Mobile Search */}
             <div className="px-4 py-3 bg-white border-t border-gray-100 search-container relative">
@@ -628,22 +662,36 @@ export default function PublicNavbar() {
             <div className="py-3 px-4 border-t border-gray-100 space-y-2 bg-white">
               {!customerAuthenticated ? (
                 <button
+                  type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
                     setIsAuthModalOpen(true);
                   }}
-                  className="w-full px-4 py-2 border-2 border-black text-black rounded-lg hover:bg-black hover:text-white transition-colors font-medium text-center text-sm"
+                  className="w-full px-4 py-2.5 border-2 border-black text-black rounded-lg hover:bg-black hover:text-white transition-colors font-medium text-center text-sm"
                 >
                   Login
                 </button>
               ) : (
-                <Link
-                  href="/customer"
-                  className="block text-black font-medium hover:text-gray-700 transition-colors text-center text-sm py-2"
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  👤 My Account
-                </Link>
+                <div className="flex flex-col gap-2">
+                  <Link
+                    href="/customer"
+                    className="block text-black font-medium hover:bg-gray-50 border border-gray-200 rounded-lg transition-colors text-center text-sm py-2.5"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    👤 My Account
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      logoutCustomer();
+                      router.push('/');
+                    }}
+                    className="w-full py-2.5 text-red-600 border border-red-200 rounded-lg hover:bg-red-50 transition-colors text-sm font-medium"
+                  >
+                    🚪 Logout
+                  </button>
+                </div>
               )}
             </div>
               </div>

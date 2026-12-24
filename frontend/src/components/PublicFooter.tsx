@@ -152,7 +152,7 @@ export default function PublicFooter() {
           {/* Bottom Section */}
           <div className="flex flex-col sm:flex-row justify-between items-center gap-4 sm:gap-2 text-xs sm:text-sm text-stone-600">
             <p>&copy; {currentYear} Plants In Garden. All rights reserved.</p>
-            <div className="flex gap-3 sm:gap-6 text-center sm:text-left">
+            <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 sm:gap-6 text-center sm:text-left">
               <Link href="/privacy-policy" className="hover:text-black transition-colors">
                 Privacy Policy
               </Link>

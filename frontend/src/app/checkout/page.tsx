@@ -494,11 +494,11 @@ export default function CheckoutPage() {
   return (
     <>
       <PublicNavbar />
-      <div className="min-h-screen bg-stone-50 py-12">
+      <div className="min-h-screen bg-stone-50 py-6 sm:py-12">
         <div className="max-w-6xl mx-auto px-4">
-          <h1 className="font-playfair text-3xl text-black mb-8">Checkout</h1>
+          <h1 className="font-playfair text-2xl sm:text-3xl text-black mb-5 sm:mb-8">Checkout</h1>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8">
             {/* Main Form - 2 Columns */}
             <div className="lg:col-span-2 space-y-6">
               {success ? (
@@ -906,8 +906,8 @@ export default function CheckoutPage() {
               )}
             </div>
 
-            {/* Order Summary - Sidebar */}
-            <div className="lg:col-span-1">
+            {/* Order Summary - Sidebar (Shown first on mobile before delivery/payment forms) */}
+            <div className={`lg:col-span-1 ${!success ? 'order-first lg:order-last' : ''}`}>
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}

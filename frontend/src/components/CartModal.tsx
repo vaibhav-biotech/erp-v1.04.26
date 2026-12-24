@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useCart } from '@/contexts/CartContext';
+import { useCart, getCartItemId } from '@/contexts/CartContext';
 import CartItemCard from './CartItemCard';
 import CartRelatedProducts from './CartRelatedProducts';
 import { X } from 'lucide-react';
@@ -44,7 +44,7 @@ export default function CartModal() {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 400, opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="fixed right-0 top-0 h-screen w-full max-w-md bg-white shadow-2xl z-50 flex flex-col overflow-hidden"
+            className="fixed right-0 top-0 h-[100dvh] w-full max-w-md bg-white shadow-2xl z-50 flex flex-col overflow-hidden"
           >
             {/* Header */}
             <div className="flex items-center justify-between p-6 border-b border-gray-200">
@@ -114,7 +114,7 @@ export default function CartModal() {
                   <div className="p-4 space-y-4">
                     {cartItems.map((item) => (
                       <CartItemCard
-                        key={`${item.productId}-${item.sizeVariant.id}-${item.potVariant.id}`}
+                        key={getCartItemId(item)}
                         item={item}
                       />
                     ))}
@@ -140,7 +140,10 @@ export default function CartModal() {
 
             {/* Footer */}
             {cartItems.length > 0 && (
-              <div className="border-t border-gray-200 p-4 space-y-3">
+              <div
+                className="border-t border-gray-200 p-4 space-y-3 shrink-0 bg-white"
+                style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
+              >
                 <div className="space-y-1">
                   <div className="flex justify-between font-montserrat text-sm text-gray-900">
                     <span>Subtotal</span>

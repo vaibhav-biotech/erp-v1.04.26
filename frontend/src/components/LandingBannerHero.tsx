@@ -100,7 +100,7 @@ export default function LandingBannerHero() {
 
   return (
     <section className="w-full">
-      <div className="w-full aspect-[16/5] bg-white overflow-hidden relative">
+      <div className="w-full aspect-[16/9] sm:aspect-[16/6] lg:aspect-[16/5] bg-white overflow-hidden relative">
         {isLoading ? (
           <div className="w-full h-full bg-gradient-to-r from-gray-200 via-gray-100 to-gray-200 animate-pulse" />
         ) : !hasBanners ? (

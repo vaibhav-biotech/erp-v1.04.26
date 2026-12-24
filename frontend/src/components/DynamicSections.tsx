@@ -94,17 +94,19 @@ export default function DynamicSections() {
                   <div className="w-24 h-1 bg-[#2b5a45]"></div>
                 </div>
                 {section.productIds.length > 4 && (
-                  <div className="flex gap-2 self-start md:self-auto opacity-0 group-hover/section:opacity-100 transition-opacity duration-300">
+                  <div className="flex gap-2 self-start md:self-auto opacity-100 lg:opacity-0 lg:group-hover/section:opacity-100 transition-opacity duration-300">
                     <button 
+                      type="button"
                       onClick={() => scrollContainer(`dynamic-scroll-${section._id}`, 'left')}
-                      className="p-3 rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-[#2b5a45] hover:border-[#2b5a45] transition-all bg-white shadow-sm"
+                      className="p-2.5 sm:p-3 rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-[#2b5a45] hover:border-[#2b5a45] transition-all bg-white shadow-sm"
                       aria-label="Scroll left"
                     >
                       <FiChevronLeft className="w-5 h-5" />
                     </button>
                     <button 
+                      type="button"
                       onClick={() => scrollContainer(`dynamic-scroll-${section._id}`, 'right')}
-                      className="p-3 rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-[#2b5a45] hover:border-[#2b5a45] transition-all bg-white shadow-sm"
+                      className="p-2.5 sm:p-3 rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-[#2b5a45] hover:border-[#2b5a45] transition-all bg-white shadow-sm"
                       aria-label="Scroll right"
                     >
                       <FiChevronRight className="w-5 h-5" />
@@ -116,13 +118,13 @@ export default function DynamicSections() {
               <div className="relative">
                 <div 
                   id={`dynamic-scroll-${section._id}`}
-                  className={`flex ${section.productIds.length > 4 ? 'overflow-x-auto snap-x snap-mandatory gap-6 py-2 hide-scrollbar' : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6 w-full'}`}
+                  className={`flex ${section.productIds.length > 4 ? 'overflow-x-auto snap-x snap-mandatory gap-3 sm:gap-6 py-2 hide-scrollbar' : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6 w-full'}`}
                   style={{ scrollbarWidth: section.productIds.length > 4 ? 'none' : 'auto', msOverflowStyle: section.productIds.length > 4 ? 'none' : 'auto' }}
                 >
                   {section.productIds.map((product) => (
                     <div 
                       key={product._id} 
-                      className={section.productIds.length > 4 ? "w-[280px] min-w-[280px] sm:w-[300px] sm:min-w-[300px] flex-shrink-0 snap-start" : "w-full h-full"}
+                      className={section.productIds.length > 4 ? "w-[220px] min-w-[220px] sm:w-[280px] sm:min-w-[280px] flex-shrink-0 snap-start" : "w-full h-full"}
                     >
                       <ProductGridCard product={mapProductToCardProps(product)} />
                     </div>

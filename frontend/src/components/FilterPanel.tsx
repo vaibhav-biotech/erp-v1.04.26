@@ -49,23 +49,23 @@ export default function FilterPanel({
 
   return (
     <>
-      {/* Overlay - Light/Transparent */}
+      {/* Overlay */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.2 }}
-        className="fixed inset-0 bg-white/30 z-40 transition-opacity"
+        className="fixed inset-0 bg-black/40 backdrop-blur-[1px] z-40 transition-opacity"
         onClick={onClose}
       />
 
-      {/* Modal Panel - Centered */}
+      {/* Modal Panel - Centered & Mobile Safe */}
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: -20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: -20 }}
         transition={{ duration: 0.3, ease: 'easeOut' }}
-        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 max-h-[80vh] bg-white shadow-xl rounded-lg z-50 overflow-y-auto flex flex-col">
+        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] max-w-md max-h-[85dvh] bg-white shadow-xl rounded-xl z-50 overflow-y-auto flex flex-col">
         {/* Header */}
         <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
           <h2 className="text-lg font-montserrat font-normal text-gray-900">Filters</h2>

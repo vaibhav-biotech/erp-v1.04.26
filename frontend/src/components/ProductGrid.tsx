@@ -25,11 +25,12 @@ interface Product {
 interface ProductGridProps {
   products: Product[];
   categoryName: string;
-  onFilterChange?: (filters: any) => void;
+  onFilterChange?: (filters: { priceRange: [number, number]; rating: number; inStock: boolean }) => void;
 }
 
 type SortOption = 'featured' | 'best-selling' | 'name-asc' | 'name-desc' | 'price-low' | 'price-high' | 'newest' | 'rating';
 type GridColumns = 2 | 3 | 4;
+type MobileGridColumns = 1 | 2;
 
 export default function ProductGrid({
   products,
@@ -44,6 +45,7 @@ export default function ProductGrid({
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [gridColumns, setGridColumns] = useState<GridColumns>(3);
+  const [mobileColumns, setMobileColumns] = useState<MobileGridColumns>(2);
   const [priceFilterApplied, setPriceFilterApplied] = useState(false);
   const [filters, setFilters] = useState({
     priceRange: [0, 10000] as [number, number],
@@ -82,11 +84,12 @@ export default function ProductGrid({
     });
   }, [sortedProducts, filters, priceFilterApplied]);
 
-  const gridColsClass = {
-    2: 'grid-cols-2',
-    3: 'grid-cols-2 md:grid-cols-2 lg:grid-cols-3',
-    4: 'grid-cols-2 md:grid-cols-2 lg:grid-cols-4'
+  const desktopColsClass: Record<GridColumns, string> = {
+    2: 'md:grid-cols-2',
+    3: 'md:grid-cols-2 lg:grid-cols-3',
+    4: 'md:grid-cols-2 lg:grid-cols-4'
   };
+  const mobileColsClass = mobileColumns === 1 ? 'grid-cols-1' : 'grid-cols-2';
 
   return (
     <div className="w-full">
@@ -140,9 +143,38 @@ export default function ProductGrid({
           />
         </div>
 
-        {/* Grid View Toggle */}
-        <div className="ml-auto flex items-center gap-1 bg-gray-100 p-1 rounded">
+        {/* Mobile Grid View Toggle (1 | 2 columns) */}
+        <div className="ml-auto flex md:hidden items-center gap-1 bg-gray-100 p-1 rounded">
           <button
+            type="button"
+            onClick={() => setMobileColumns(1)}
+            className={`px-2.5 py-1.5 rounded text-sm transition-colors font-montserrat font-normal ${
+              mobileColumns === 1
+                ? 'bg-white text-gray-900 shadow-xs'
+                : 'text-gray-600 hover:text-gray-900'
+            }`}
+            title="1 column"
+          >
+            1
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileColumns(2)}
+            className={`px-2.5 py-1.5 rounded text-sm transition-colors font-montserrat font-normal ${
+              mobileColumns === 2
+                ? 'bg-white text-gray-900 shadow-xs'
+                : 'text-gray-600 hover:text-gray-900'
+            }`}
+            title="2 columns"
+          >
+            2
+          </button>
+        </div>
+
+        {/* Desktop Grid View Toggle (2 | 3 | 4 columns) */}
+        <div className="ml-auto hidden md:flex items-center gap-1 bg-gray-100 p-1 rounded">
+          <button
+            type="button"
             onClick={() => setGridColumns(2)}
             className={`px-2 py-1.5 rounded text-sm transition-colors font-montserrat font-normal ${
               gridColumns === 2
@@ -154,6 +186,7 @@ export default function ProductGrid({
             2
           </button>
           <button
+            type="button"
             onClick={() => setGridColumns(3)}
             className={`px-2 py-1.5 rounded text-sm transition-colors font-montserrat font-normal ${
               gridColumns === 3
@@ -165,6 +198,7 @@ export default function ProductGrid({
             3
           </button>
           <button
+            type="button"
             onClick={() => setGridColumns(4)}
             className={`px-2 py-1.5 rounded text-sm transition-colors font-montserrat font-normal ${
               gridColumns === 4
@@ -181,7 +215,7 @@ export default function ProductGrid({
       {/* Products Grid */}
       {filteredProducts.length > 0 ? (
         <motion.div
-          className={`grid ${gridColsClass[gridColumns]} gap-6 lg:gap-8`}
+          className={`grid ${mobileColsClass} ${desktopColsClass[gridColumns]} gap-3 sm:gap-5 lg:gap-8`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.22 }}

@@ -80,14 +80,6 @@ export default function ProductDetailCard({
   const [quantity, setQuantity] = useState(1);
   const [selectedGiftOption, setSelectedGiftOption] = useState<GiftOption | null>(null);
 
-  // Debug: Log what we're receiving
-  console.log('🔍 ProductDetailCard received:', {
-    productName: product.name,
-    sizeVariants,
-    potVariants,
-    discount: product.discount
-  });
-
   // Ensure sizeVariants and potVariants have fallback values
   const validSizeVariants = (sizeVariants && sizeVariants.length > 0) 
     ? sizeVariants 
@@ -202,29 +194,31 @@ export default function ProductDetailCard({
             {/* Gift Options */}
             <GiftOptions onGiftSelected={setSelectedGiftOption} />
 
-            {/* Quantity + Action Buttons (single row) */}
-            <div className="flex items-stretch gap-2">
+            {/* Quantity + Action Buttons (wraps cleanly on small phones) */}
+            <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-2.5">
               <div className="inline-flex items-center border border-gray-300 rounded-lg overflow-hidden h-[52px] shrink-0">
                 <button
                   type="button"
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                   className="px-3 py-1.5 text-gray-700 hover:bg-gray-100 transition h-full"
+                  aria-label="Decrease quantity"
                 >
                   -
                 </button>
-                <span className="px-3 py-1.5 text-sm font-medium text-gray-900 min-w-[42px] text-center">
+                <span className="px-3 py-1.5 text-sm font-medium text-gray-900 min-w-[40px] text-center">
                   {quantity}
                 </span>
                 <button
                   type="button"
                   onClick={() => setQuantity((q) => q + 1)}
                   className="px-3 py-1.5 text-gray-700 hover:bg-gray-100 transition h-full"
+                  aria-label="Increase quantity"
                 >
                   +
                 </button>
               </div>
 
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-[160px]">
                 <AddToCartButton
                   productId={product.id}
                   productName={product.name}
@@ -249,8 +243,9 @@ export default function ProductDetailCard({
               </div>
 
               <button
+                type="button"
                 onClick={handleBuyNow}
-                className="min-w-[120px] bg-white border-2 border-green-600 hover:bg-green-50 text-green-600 text-sm font-medium px-4 rounded-lg transition-all h-[52px] shrink-0"
+                className="w-full sm:w-auto sm:min-w-[120px] bg-white border-2 border-green-600 hover:bg-green-50 text-green-600 text-sm font-semibold px-4 rounded-lg transition-all h-[52px] shrink-0"
               >
                 Buy Now
               </button>
@@ -272,13 +267,15 @@ export default function ProductDetailCard({
 
       {/* Mobile/Tablet Sticky Bottom Bar */}
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur lg:hidden">
-        <div className="max-w-7xl mx-auto px-4 py-3" style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}>
-          <div className="flex items-center gap-3">
-            <div className="min-w-0">
-              <p className="text-xs text-gray-500">Selected Price</p>
-              <p className="text-base font-semibold text-gray-900">₹{displayFinalPrice.toLocaleString('en-IN')}</p>
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5" style={{ paddingBottom: 'calc(0.65rem + env(safe-area-inset-bottom))' }}>
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 shrink-0 pr-1">
+              <p className="text-[11px] text-gray-500 leading-tight">Price</p>
+              <p className="text-sm sm:text-base font-bold text-gray-900 whitespace-nowrap">
+                ₹{displayFinalPrice.toLocaleString('en-IN')}
+              </p>
             </div>
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <AddToCartButton
                 productId={product.id}
                 productName={product.name}
@@ -301,6 +298,13 @@ export default function ProductDetailCard({
                 } : undefined}
               />
             </div>
+            <button
+              type="button"
+              onClick={handleBuyNow}
+              className="bg-white border-2 border-green-600 hover:bg-green-50 text-green-700 text-xs sm:text-sm font-semibold px-3 sm:px-4 rounded-lg transition-all h-[52px] shrink-0 whitespace-nowrap"
+            >
+              Buy Now
+            </button>
           </div>
         </div>
       </div>
