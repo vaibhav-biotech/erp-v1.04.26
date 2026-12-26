@@ -18,8 +18,22 @@ const playfairDisplay = Playfair_Display({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL || "https://www.plantingarden.com"
+  ),
   title: "Plants in Garden",
   description: "Fresh plants, seeds & garden supplies",
+  openGraph: {
+    title: "Plants in Garden",
+    description: "Fresh plants, seeds & garden supplies",
+    siteName: "Plants in Garden",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Plants in Garden",
+    description: "Fresh plants, seeds & garden supplies",
+  },
 };
 
 export default function RootLayout({

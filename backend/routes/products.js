@@ -372,6 +372,97 @@ router.post('/bulk-status', requireProductAdminAuth, async (req, res) => {
   }
 });
 
+const { isOwnS3Url } = require('../services/s3.service');
+
+const isAllowedOgImageUrl = (rawUrl) => {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    if (isOwnS3Url(rawUrl)) return true;
+    const host = parsed.hostname.toLowerCase();
+    return /^[a-z0-9.-]+\.s3(?:\.[a-z0-9-]+)?\.amazonaws\.com$/.test(host);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * GET /api/products/:id/og-image
+ * Serves a WhatsApp/Meta-compatible 1200x630 JPEG thumbnail for social share previews
+ * (especially useful when product images are stored as WebP/AVIF on S3).
+ */
+router.get('/:id/og-image', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await getProductById(id);
+    if (!result.success || !result.data) {
+      return res.status(404).json({ success: false, error: 'Product not found' });
+    }
+
+    const images = Array.isArray(result.data.images) ? result.data.images : [];
+    const firstUrl = images
+      .map((img) => (typeof img === 'string' ? img.trim() : String(img?.url || '').trim()))
+      .find((u) => isAllowedOgImageUrl(u));
+
+    if (!firstUrl) {
+      return res.status(404).json({ success: false, error: 'No valid product image available' });
+    }
+
+    const imgResponse = await fetch(firstUrl, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!imgResponse.ok) {
+      return res.status(502).json({ success: false, error: 'Failed to load source product image' });
+    }
+
+    const declaredLength = Number(imgResponse.headers.get('content-length') || 0);
+    if (declaredLength > 10 * 1024 * 1024) {
+      return res.status(413).json({ success: false, error: 'Source image too large' });
+    }
+
+    const arrayBuffer = await imgResponse.arrayBuffer();
+    const inputBuffer = Buffer.from(arrayBuffer);
+    if (inputBuffer.length === 0 || inputBuffer.length > 10 * 1024 * 1024) {
+      return res.status(413).json({ success: false, error: 'Invalid source image size' });
+    }
+
+    let sharp = null;
+    try {
+      sharp = require('sharp');
+    } catch {
+      sharp = null;
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+
+    if (sharp) {
+      const jpegBuffer = await sharp(inputBuffer, { failOn: 'none' })
+        .rotate()
+        .resize({
+          width: 1200,
+          height: 630,
+          fit: 'contain',
+          background: { r: 255, g: 255, b: 255, alpha: 1 },
+        })
+        .jpeg({ quality: 82, mozjpeg: true })
+        .toBuffer();
+
+      res.setHeader('Content-Type', 'image/jpeg');
+      return res.status(200).send(jpegBuffer);
+    }
+
+    const fallbackType = imgResponse.headers.get('content-type') || 'image/jpeg';
+    res.setHeader('Content-Type', fallbackType.split(';')[0].trim());
+    return res.status(200).send(inputBuffer);
+  } catch (error) {
+    console.error('[products/og-image]', error.message);
+    return res.status(500).json({ success: false, error: 'Failed to generate preview image' });
+  }
+});
+
 /**
  * GET /api/products/:id
  * Get product by ID
